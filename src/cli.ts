@@ -1,0 +1,41 @@
+#!/usr/bin/env node
+import { describe, getProfile, manage, stored, type Opt } from './config.js';
+import { parse, isWrite } from './args.js';
+import { Api, ApiError } from './http.js';
+import { login } from './login.js';
+import { run } from './operations.js';
+
+async function main() {
+  const { cmd, help, o } = parse(process.argv.slice(2));
+  if (help) {
+    console.log(help);
+    return;
+  }
+  const print = (value: unknown) => console.log(JSON.stringify(value, null, o.json ? 0 : 2));
+  if (cmd.startsWith('env ') && !['env login', 'env check'].includes(cmd)) {
+    print(manage(cmd, o));
+    return;
+  }
+  const p = getProfile(o, isWrite(cmd) && !o['dry-run']);
+  if (cmd === 'env login') {
+    print(await login(p, o));
+    return;
+  }
+  const api = new Api(p, o.public ? '' : stored(p));
+  const context = { environment: describe(p) };
+  if (cmd === 'env check') {
+    const status = await api.check(!!o.public);
+    const plugins = o.public ? undefined : await api.plugins().catch(() => null);
+    print({ ...context, ...status, plugins });
+    return;
+  }
+  const identity = await api.check();
+  print({ ...context, ...identity, command: cmd, result: await run(api, cmd, o) });
+}
+main().catch((e: unknown) => {
+  const message = e instanceof Error ? e.message : '操作失败';
+  const safe = message.replace(/eyJ[\w.-]{14,}/g, '[已隐藏]').replace(/Bearer\s+\S+/gi, '[已隐藏]');
+  const error = { ok: false, error: safe, status: e instanceof ApiError ? e.status : undefined };
+  console.error(process.argv.includes('--json') ? JSON.stringify(error) : safe);
+  process.exitCode = 1;
+});

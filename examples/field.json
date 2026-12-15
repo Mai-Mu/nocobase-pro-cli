@@ -1,0 +1,11 @@
+{
+  "name": "purchaseDays",
+  "type": "integer",
+  "interface": "integer",
+  "allowNull": true,
+  "uiSchema": {
+    "type": "number",
+    "title": "采购周期",
+    "x-component": "InputNumber"
+  }
+}

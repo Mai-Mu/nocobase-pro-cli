@@ -1,0 +1,122 @@
+const assert = require('node:assert/strict');
+module.exports = async ({ cli, agent, cliRoot, parentId }) => {
+  await cli('collection create --file examples/material.json');
+  const r = await cli('collection create --file examples/material.json');
+  assert.equal(r.status, 'unchanged');
+  const name = 't_ai_test_material';
+  await cli('field add --collection ' + name + ' --file examples/field.json');
+  await cli('field update --collection ' + name + ' --field purchaseDays --title 采购周期天数');
+  const build = 'page build --parent ' + parentId + ' --file examples/page.json';
+  const res = await cli(build);
+  const repeat = await cli(build);
+  assert.equal(repeat.status, 'unchanged');
+  const page = ' --page ' + res.page;
+  const v = await cli('page verify' + page + ' --file examples/page.json');
+  assert.equal(v.valid, true);
+  assert.equal(v.tables[0].filters.length, 0);
+  assert.deepEqual(v.tables[0].missingDefaults, []);
+  const partial = await cli('page build --parent ' + parentId + ' --file examples/partial-page.json');
+  const check = await cli('page verify --page ' + partial.page + ' --file examples/partial-page.json');
+  assert.equal(check.valid, true);
+  assert.deepEqual(check.missing, partial.missing);
+  assert.deepEqual(
+    check.missing.map((x) => x.item),
+    ['supplierRating', 'supplierRating', 'supplierRating', '齐套分析', '同步生产订单'],
+  );
+  assert.equal(check.tables[0].actions.length, 6);
+  assert.deepEqual(
+    check.tables[0].columns.map((x) => x.field),
+    ['code', 'name'],
+  );
+  const model = await cli('collection inspect --name ' + name);
+  assert.ok(!model.fields.some((f) => f.name === 'supplierRating'));
+  const block = ' --block ' + v.tables[0].uid;
+  const a = page + block;
+
+  const brand = 'filter add' + a + ' --field brand';
+  const pre = await cli(brand + ' --dry-run');
+  assert.equal(pre.status, 'preview');
+  const v2 = await cli(brand + ' --expect ' + pre.before);
+  assert.ok(v2.backup);
+  assert.equal((await cli(brand)).status, 'unchanged');
+  const undone = await cli('page restore' + page + ' --backup ' + v2.backup);
+  assert.equal(undone.after, pre.before);
+  const tests = [
+    'filter configure --field status --after code',
+    'filter add --field brand',
+    'filter configure --field brand --before name',
+    'filter remove --field brand',
+    'table columns add --fields purchaseDays',
+    'table columns update --field name --width 156 --fixed left --before code',
+    'form validation --form create --field spec --required true',
+    'form fields add --form edit --fields purchaseDays',
+    'form layout --form edit --columns 3',
+    'action configure --action edit --title 修改 --size small',
+    'import configure --fields code,name,category,unit,status --unique code --duplicate skip',
+    'export configure --fields code,name,brand --title 物料列表',
+  ];
+  for (const line of tests) {
+    const r = await cli(line + a);
+    assert.equal(r.status, 'verified');
+    const r2 = await cli(line + a);
+    assert.equal(r2.status, 'unchanged');
+    if (r.reversible) {
+      const restored = await cli('page restore' + page + ' --backup ' + r.backup);
+      assert.equal(restored.after, r.before);
+      await cli(line + a);
+    }
+  }
+  const empty = await cli('page create --parent ' + parentId + ' --title 新页面 --key blank-test');
+  const p2 = ' --page ' + empty.page;
+  const add = 'block add --type table --collection ' + name + p2;
+  await cli(add);
+  await cli(add);
+  const fresh = (await cli('page inspect' + p2)).tables[0];
+  assert.deepEqual(fresh.missingDefaults, []);
+  assert.equal(fresh.filters.length, 0);
+  assert.equal(fresh.actions.length, 5);
+  const id = fresh.uid;
+  const a2 = p2 + ' --block ' + id;
+  for (const line of [
+    'filter add --field code',
+    'block add --type filter',
+    'filter add --field code --placement form',
+    'filter add --field status --placement form',
+    'table columns add --fields code,name',
+    'action add --action create',
+    'action add --action edit --fields code,name,brand',
+
+    'action add --action import',
+    'action add --action export --fields code,name,brand',
+  ]) {
+    assert.equal((await cli(line + a2)).status, 'verified');
+    assert.equal((await cli(line + a2)).status, 'unchanged');
+  }
+  const summary = await cli('page verify' + p2);
+  assert.equal(summary.tables[0].actions.find((x) => x.type === 'update').form.length, 3);
+  assert.equal(summary.valid, true);
+  const filterId = summary.tables[0].filters[0].uid;
+  const moved = await cli('block layout' + a2 + ' --before ' + filterId);
+  await cli('page restore' + p2 + ' --backup ' + moved.backup);
+  // 先删查询区再恢复，再一次删除两个区块，对照原页完整指纹。
+  const remove = 'block remove' + p2 + ' --block ';
+  await assert.rejects(cli(remove + id + ' --dry-run'), /仍绑定/);
+  for (const ids of [filterId, id + ',' + filterId]) {
+    const cmd = remove + ids;
+    const preview = await cli(cmd + ' --dry-run');
+    assert.equal(preview.before, summary.fingerprint);
+    assert.equal(preview.status, 'preview');
+    assert.equal(preview.removedBlocks.length, ids.split(',').length);
+    const result = await cli(cmd + ' --expect ' + preview.before);
+    assert.ok(result.reversible && result.backup);
+    const current = await cli('page verify' + p2);
+    assert.ok(current.valid);
+    assert.equal(current.fingerprint, preview.after);
+    assert.equal(current.tabs[0].uid, summary.tabs[0].uid);
+    assert.equal(current.tables.length, ids === filterId ? 1 : 0);
+    if (ids !== filterId) assert.equal(current.nodeCount, 2);
+    const restored = await cli('page restore' + p2 + ' --backup ' + result.backup);
+    assert.equal(restored.after, summary.fingerprint);
+  }
+  console.log('ALL PASS');
+};

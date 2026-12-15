@@ -1,0 +1,130 @@
+import { type Profile, type Obj, ensure, unchanged, ident } from './config.js';
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public action: string,
+    message: string,
+  ) {
+    super(action + ' ' + (status ? 'HTTP ' + status : '') + ' ' + message);
+  }
+}
+export class Api {
+  constructor(
+    readonly target: Profile,
+    private token = '',
+  ) {}
+  async request(action: string, params: Obj = {}, body?: unknown): Promise<any> {
+    const p = this.target;
+    const modifying = body !== undefined && action !== 'auth:signIn';
+    if (modifying) {
+      ensure(p.mode === 'sandbox', '只读环境禁止写入');
+      unchanged(p);
+    }
+    const u = new URL(p.url + p.api + action);
+    ensure(
+      u.origin === new URL(p.url).origin && !action.includes('..') && /^[\w:/-]+$/.test(action),
+      '接口路径无效',
+    );
+    for (const [k, v] of Object.entries(params))
+      if (v !== undefined) {
+        const values = Array.isArray(v) ? v : [v];
+        for (const item of values)
+          u.searchParams.append(
+            Array.isArray(v) ? k + '[]' : k,
+            typeof item === 'object' ? JSON.stringify(item) : String(item),
+          );
+      }
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'X-Locale': 'zh-CN',
+      'X-App': p.app,
+    };
+    if (p.role && action !== 'auth:signIn') headers['X-Role'] = p.role;
+    if (this.token) headers.Authorization = 'Bearer ' + this.token;
+    if (action === 'auth:signIn') headers['X-Authenticator'] = 'basic';
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    let r: Response, b: any;
+    try {
+      r = await fetch(u, {
+        headers,
+        method: body === undefined ? 'GET' : 'POST',
+        redirect: 'error',
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(20000),
+      });
+      b = await r.json().catch(() => null);
+    } catch {
+      throw new ApiError(
+        0,
+        action,
+        modifying ? '网络异常，写入结果未知，请先回读，未自动重试' : '网络请求失败，请检查地址、网络和证书',
+      );
+    }
+    if (!r.ok || b?.errors?.length)
+      throw new ApiError(
+        r.status,
+        action,
+        (
+          {
+            401: '凭据无效或已过期，请重新登录',
+            403: '角色没有所需权限',
+            404: '目标不存在或未启用对应插件',
+            409: '对象冲突，请先回读',
+          } as Record<number, string>
+        )[r.status] || '请求未成功，请核对参数和权限',
+      );
+    ensure(b && typeof b === 'object' && ('data' in b || modifying), '响应不是预期的 1.7 API 格式');
+    return b.data;
+  }
+  async check(publicOnly = false) {
+    const { version } = await this.request('app:getInfo');
+    ensure(typeof version === 'string' && /^1\.7\./.test(version), '实例不属于已适配的 1.7 分支');
+    if (publicOnly) return { version, authenticated: false };
+    return { version, ...(await this.identity()) };
+  }
+  async identity() {
+    const user = await this.request('auth:check');
+    ensure(user?.id != null, '无法识别当前用户');
+    const roles = Array.isArray(user.roles) ? user.roles.map((x: Obj) => x.name).filter(Boolean) : [];
+    if (this.target.role && roles.length)
+      ensure(roles.includes(this.target.role) || this.target.role === '__union__', '当前用户没有指定角色');
+    return { authenticated: true, userId: String(user.id), roles };
+  }
+  async signIn(account: string, password: string) {
+    ensure(account.length > 0 && password.length > 0, '账号与密码不能为空');
+    const result = await this.request('auth:signIn', {}, { account, password });
+    ensure(typeof result?.token === 'string' && result.token, '登录未返回 Token，请检查是否需要二次验证');
+    return result.token as string;
+  }
+  async collection(name: string) {
+    const r = await this.request('collections:get', { filterByTk: ident(name), appends: ['fields'] });
+    ensure(r?.name === name && Array.isArray(r.fields), '数据表不存在或未返回字段');
+    return r;
+  }
+  routes(filter: Obj) {
+    return this.request('desktopRoutes:list', { filter, appends: ['children'], pageSize: 100 });
+  }
+  async route(uid: string) {
+    const list = await this.routes({ schemaUid: ident(uid, '页面标识') });
+    ensure(
+      Array.isArray(list) && list.length === 1 && list[0].type === 'page' && list[0].schemaUid === uid,
+      '未找到唯一的桌面页面',
+    );
+    return list[0];
+  }
+  async schema(uid: string) {
+    const schema = await this.request('uiSchemas:getJsonSchema/' + ident(uid), { includeAsyncNode: true });
+    ensure(schema?.['x-uid'] === uid, '未找到页面配置，可能只创建了路由');
+    return schema;
+  }
+  async plugins() {
+    const items = await this.request('pm:listEnabled');
+    ensure(Array.isArray(items), '插件清单格式异常');
+    return items
+      .map((x) => x.packageName || x.name)
+      .filter((s: string) =>
+        /high-performance-table|plugin-block-table|action-import|action-export|custom-xlsx/.test(s),
+      );
+  }
+}

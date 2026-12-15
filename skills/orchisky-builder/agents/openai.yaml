@@ -1,0 +1,4 @@
+interface:
+  display_name: "Orchisky 页面搭建"
+  short_description: "管理多环境，按蓝图搭建或微调公司二开 1.7 的高性能表格与表单"
+  default_prompt: "使用 $orchisky-builder 按蓝图搭页面，只用现有字段，新表格开启五项并使用表内筛选。缺项跳过，预览、执行、回读后统一列出。"

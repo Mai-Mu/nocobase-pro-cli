@@ -1,0 +1,310 @@
+import { type Obj, type Profile, ensure, ident, sha, stable } from './config.js';
+import { Api } from './http.js';
+export const uid = (n: Obj): string => ident(n?.['x-uid'], '节点 UID');
+export const deco = (n: Obj) => n['x-decorator'];
+export const component = (n: Obj) => n['x-component'];
+export const modelName = (n: Obj): string => n['x-decorator-props']?.collection;
+export const entries = (n: Obj): [string, Obj][] =>
+  Object.entries<Obj>(n.properties || {}).sort((a, b) => (a[1]['x-index'] ?? 0) - (b[1]['x-index'] ?? 0));
+export const kids = (n: Obj) => entries(n).map((e) => e[1]);
+export const walk = (n: Obj): Obj[] => [n, ...kids(n).flatMap(walk)];
+export function one(list: Obj[], what: string) {
+  ensure(list.length === 1, what + (list.length ? ' 匹配多个，请明确目标' : ' 不存在'));
+  return list[0];
+}
+export function byId(n: Obj, id: string) {
+  return one(
+    walk(n).filter((c) => uid(c) === id),
+    '节点 ' + id,
+  );
+}
+export function child(n: Obj, type: string) {
+  return one(
+    kids(n).filter((c) => component(c) === type),
+    type,
+  );
+}
+export function parent(root: Obj, n: Obj) {
+  return one(
+    walk(root).filter((c) => kids(c).includes(n)),
+    '父节点',
+  );
+}
+export function keyOf(p: Obj, n: Obj) {
+  const pair = entries(p).find((it) => it[1] === n);
+  ensure(pair, '目标节点已变化');
+  return pair[0];
+}
+export const bindings = (n: Obj) => walk(n).filter((v) => v['x-collection-field']);
+export const fieldName = (n: Obj): string => n['x-collection-field']?.split('.').slice(1).join('.');
+export const columns = (n: Obj) =>
+  kids(n).filter((c) => component(c) === 'TableV2.Column' && !c['x-action-column']);
+// 关联列保留属性键上的路径。例如 sku.name 实际绑定的是 products.name。
+export function bindingPath(container: Obj, n: Obj): string {
+  const key = keyOf(parent(container, n), n);
+  return key.includes('.') ? key : fieldName(n);
+}
+export const columnName = (n: Obj) => bindingPath(n, one(bindings(n), '列绑定'));
+export const tables = (n: Obj) => walk(n).filter((c) => deco(c) === 'PerformanceTableProvider');
+export const filterBlocks = (n: Obj, target: Obj) =>
+  walk(n).filter(
+    (c) =>
+      deco(c) === 'FilterFormBlockProvider' && c['x-filter-targets']?.some((t: Obj) => t.uid === uid(target)),
+  );
+export const actions: Record<string, string> = {
+  create: 'create',
+  edit: 'update',
+  import: 'importXlsx',
+  export: 'export',
+  filter: 'filter',
+  formulaBlock: 'formulaBlock',
+  columnSettings: 'columnSettings',
+  defaultColumnOrder: 'defaultColumnOrder',
+  refresh: 'refresh',
+};
+export const tableDefaults = [
+  'filter',
+  'formulaBlock',
+  'columnSettings',
+  'defaultColumnOrder',
+  'refresh',
+] as const;
+// 1.7 导出按钮以组件和 ACL 动作标识，通常没有 x-action。
+export const actionType = (n: Obj): string =>
+  component(n) === 'ExportAttachmentAction'
+    ? 'export'
+    : n['x-action'] ||
+      (/^[A-Za-z0-9_]*ProcessDocumentsAction$/.test(component(n)) ? 'processDocuments' : undefined);
+export function actionNodes(block: Obj) {
+  const bar = kids(block).find((c) => component(c) === 'ActionBar');
+  const table = kids(block).find((c) => component(c) === 'HighPerformanceTable');
+  const row = table && kids(table).find((c) => c['x-action-column'] === 'actions');
+  return [...(bar ? kids(bar) : []), ...(row ? kids(row).flatMap(kids) : [])].filter(actionType);
+}
+export function findAction(block: Obj, key: string) {
+  ensure(Object.hasOwn(actions, key), '不支持的按钮类型');
+  return one(
+    actionNodes(block).filter((c) => actionType(c) === actions[key]),
+    key + ' 按钮',
+  );
+}
+export function formGrid(action: Obj) {
+  const form = one(
+    walk(action).filter((c) => deco(c) === 'FormBlockProvider'),
+    '表单区块',
+  );
+  return child(child(form, 'FormV2'), 'Grid');
+}
+export function clean(n: Obj): Obj {
+  // 1.7 的 patch 会把存储记录的时间戳附在当前节点上。字段配置中的同名属性依旧保留。
+  const { properties, name, createdAt, updatedAt, 'x-index': index, ...value } = n;
+  if (!value['x-async']) delete value['x-async'];
+  if (entries(n).length) value.properties = Object.fromEntries(entries(n).map(([k, v]) => [k, clean(v)]));
+  return value;
+}
+function canonical(n: Obj): any {
+  const { properties, ...data } = n;
+  return [data, entries(n).map(([k, v]) => [k, canonical(v)])];
+}
+export const revision = (schema: Obj) => sha(stable(canonical(clean(schema))));
+export function pageId(p: Profile, s: string) {
+  if (!s.includes('://')) return ident(s, '页面 UID');
+  let url: URL;
+  try {
+    url = new URL(s);
+  } catch {
+    throw Error('无效页面链接');
+  }
+  const prefix = p.url + '/admin/';
+  ensure(
+    !url.username && !url.password && (url.origin + url.pathname).startsWith(prefix),
+    '页面链接与指定环境不一致',
+  );
+  const id = (url.origin + url.pathname).slice(prefix.length).replace(/\/$/, '');
+  return ident(id, '页面路径，请提供 /admin/<UID> 或 UID');
+}
+export function guardModel(p: Profile, name: string) {
+  ident(name, '表名');
+  ensure(p.prefix && name.startsWith(p.prefix), '该表不在允许的 --prefix 范围');
+}
+export function guardParent(p: Profile, id: string) {
+  ensure(p.root && String(id) === p.root, '父菜单不在允许的 --root 范围');
+}
+export async function loadPage(api: Api, s: string, write = false) {
+  const id = pageId(api.target, s);
+  const route = await api.route(id);
+  if (write) guardParent(api.target, route.parentId);
+  const schema = await api.schema(id);
+  const all = walk(schema).map(uid);
+  ensure(component(schema) === 'Page' && new Set(all).size === all.length, '页面存在缺失或重复 UID');
+  return { schema, route, id };
+}
+export const summaryField = (f: Obj) => ({
+  name: f.name,
+  title: f.uiSchema?.title,
+  interface: f.interface,
+  type: f.type,
+  required: required(f),
+  unique: !!f.unique,
+  primaryKey: !!f.primaryKey,
+  options: f.uiSchema?.enum?.map((v: Obj) => ({ value: v.value, label: v.label })),
+});
+export const required = (f: Obj) => !!f.uiSchema?.required || f.allowNull === false;
+export function field(model: Obj, key: string) {
+  return one(
+    model.fields.filter((f: Obj) => f.name === ident(key, '字段')),
+    '字段 ' + key,
+  );
+}
+export function brief({ id, title, schemaUid, parentId, type }: Obj) {
+  return { id, title, schemaUid, parentId, type };
+}
+export function inspect(schema: Obj) {
+  const describe = (n: Obj) => ({ uid: uid(n), type: deco(n) || component(n), collection: modelName(n) });
+  return {
+    fingerprint: revision(schema),
+    tabs: kids(schema).map(describe),
+    blocks: walk(schema)
+      .filter((n) =>
+        ['PerformanceTableProvider', 'FilterFormBlockProvider', 'FormBlockProvider'].includes(deco(n)),
+      )
+      .map(describe),
+    tables: tables(schema).map((b) => {
+      const table = child(b, 'HighPerformanceTable');
+      return {
+        ...describe(b),
+        missingDefaults: tableDefaults.filter(
+          (action) => !actionNodes(b).some((n) => actionType(n) === action),
+        ),
+        columns: columns(table).map((c) => ({
+          field: columnName(c),
+          uid: uid(c),
+          width: c['x-component-props']?.width,
+          fixed: c['x-component-props']?.fixed,
+        })),
+        filters: filterBlocks(schema, b).map((n) => ({
+          uid: uid(n),
+          fields: bindings(n).map((x) => ({ field: bindingPath(n, x), operator: x['x-filter-operator'] })),
+        })),
+        actions: actionNodes(b).map((n) => {
+          const props = n['x-component-props'],
+            settings = n['x-action-settings'];
+          return {
+            uid: uid(n),
+            type: actionType(n),
+            title: n.title,
+            form: bindings(n).map((x) => ({ field: fieldName(x), required: x.required })),
+            fields: (
+              props?.configColumns ||
+              settings?.importSettings?.importColumns ||
+              settings?.exportSettings
+            )?.map((v: Obj) => v.dataIndex?.join('.')),
+            unique: settings?.importSettings?.uniqueField,
+            duplicate: settings?.importSettings?.duplicateStrategy,
+          };
+        }),
+      };
+    }),
+  };
+}
+export class UnsupportedPath extends Error {}
+export function resolver(api: Api, model: Obj) {
+  const cache = new Map<string, Obj>([[model.name, model]]);
+  const lookup = (m: Obj, key: string) => {
+    ident(key, '字段');
+    if (!m.fields.some((v: Obj) => v.name === key)) throw new UnsupportedPath('字段不存在');
+    return field(m, key);
+  };
+  return async (path: string) => {
+    let m = model;
+    const parts = path.split('.');
+    ensure(parts.length <= 4, '字段关联层级过多');
+    for (const name of parts.slice(0, -1)) {
+      const f = lookup(m, name);
+      if (!f.target || !['belongsTo', 'hasOne'].includes(f.type))
+        throw new UnsupportedPath('需要单值关联 ' + name);
+      if (!cache.has(f.target)) cache.set(f.target, await api.collection(f.target));
+      m = cache.get(f.target)!;
+    }
+    const f = lookup(m, parts.at(-1)!);
+    return { binding: m.name + '.' + f.name, field: f };
+  };
+}
+export async function verify(api: Api, schema: Obj) {
+  const errors: string[] = [];
+  const bs = tables(schema);
+  for (const f of walk(schema).filter((n) => deco(n) === 'FilterFormBlockProvider')) {
+    const targets = f['x-filter-targets'] || [];
+    if (
+      !targets.length ||
+      targets.some((x: Obj) => !bs.some((t) => uid(t) === x.uid && modelName(t) === modelName(f)))
+    )
+      errors.push('筛选目标缺失或绑定错误 ' + uid(f));
+  }
+  for (const b of bs) {
+    const name = modelName(b),
+      model = await api.collection(name);
+    const filters = filterBlocks(schema, b);
+    const resolve = resolver(api, model);
+    for (const zone of [b, ...filters]) {
+      for (const n of bindings(zone)) {
+        const path = bindingPath(zone, n);
+        try {
+          const { binding } = await resolve(path);
+          if (n['x-collection-field'] !== binding) errors.push('字段绑定错误 ' + path + ' ' + uid(n));
+        } catch (e) {
+          if (e instanceof Error && 'status' in e) throw e;
+          errors.push('字段无效 ' + path + ' ' + uid(n));
+        }
+      }
+    }
+    const lists = [
+      columns(child(b, 'HighPerformanceTable')).map(columnName),
+      ...filters.map((f) => bindings(f).map((n) => bindingPath(f, n))),
+    ];
+    const observed = new Set<string>();
+    for (const a of actionNodes(b)) {
+      const kind = actionType(a);
+      if (observed.has(kind) && Object.values(actions).includes(kind))
+        errors.push('重复按钮 ' + kind + ' ' + uid(b));
+      observed.add(kind);
+      if (
+        kind === 'filter' &&
+        stable(a['x-component-props']?.configColumns || []) !==
+          stable(b['x-component-props']?.configColumns || [])
+      )
+        errors.push('高级筛选两处配置不同 ' + uid(b));
+      const settingsImport = a['x-action-settings']?.importSettings;
+      if (kind === 'importXlsx' && settingsImport?.identifyDuplicates) {
+        const unique = settingsImport.uniqueField;
+        const names = settingsImport.importColumns?.map((c: Obj) => c.dataIndex?.join('.')) || [];
+        if (!Array.isArray(unique) || !unique.length || !unique.every((k) => names.includes(k)))
+          errors.push('导入查重字段无效 ' + uid(a));
+      }
+      const settings = a['x-action-settings'];
+      const cols =
+        a['x-component-props']?.configColumns ||
+        settings?.importSettings?.importColumns ||
+        settings?.exportSettings;
+      if (cols) lists.push(cols.map((v: Obj) => v.dataIndex?.join('.')));
+      if (['create', 'update'].includes(a['x-action'])) {
+        const form = formGrid(a);
+        if (modelName(parent(schema, parent(schema, form))) !== name)
+          errors.push('抽屉表单绑定错误 ' + uid(a));
+        lists.push(bindings(form).map(fieldName));
+        if (!walk(a).some((x) => x['x-action'] === 'submit')) errors.push('缺少提交按钮 ' + uid(a));
+      }
+    }
+    for (const names of lists) {
+      if (new Set(names).size !== names.length) errors.push('字段重复 ' + uid(b));
+      for (const key of names)
+        try {
+          await resolve(key);
+        } catch (e) {
+          if (e instanceof Error && 'status' in e) throw e;
+          errors.push('字段未定义 ' + key + ' ' + uid(b));
+        }
+    }
+  }
+  return { valid: !errors.length, errors, tableCount: bs.length, nodeCount: walk(schema).length };
+}

@@ -1,0 +1,43 @@
+# Dependency and build output
+node_modules/
+dist/
+coverage/
+.nyc_output/
+*.tsbuildinfo
+*.tgz
+/artifacts/
+
+# Local CLI profiles, credentials and page backups
+.local/
+.orchisky/
+.nocobase-pro-cli/
+environments.json*
+history/
+jobs/
+backups/
+snapshots/
+before-*.json
+*.local.*
+/登录*.cmd
+.env
+.env.*
+!.env.example
+.npmrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite*
+*.db
+*.db-*
+
+# Logs, editor settings and temporary files
+*.log
+*.tmp
+*.bak
+*.swp
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

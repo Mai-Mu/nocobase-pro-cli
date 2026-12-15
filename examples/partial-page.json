@@ -1,0 +1,9 @@
+{
+  "key": "ai-material-partial",
+  "title": "物料缺项演练",
+  "collection": "t_ai_test_material",
+  "columns": { "code": 150, "name": 190, "supplierRating": 110 },
+  "filters": ["code", "brand", "supplierRating"],
+  "edit": ["name", "brand", "supplierRating"],
+  "buttons": ["编辑", "方案筛选", "齐套分析", "同步生产订单"]
+}

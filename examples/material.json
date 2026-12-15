@@ -1,0 +1,278 @@
+{
+  "name": "t_ai_test_material",
+  "title": "AI 测试物料",
+  "template": "general",
+  "autoGenId": false,
+  "titleField": "name",
+  "timestamps": true,
+  "fields": [
+    {
+      "name": "id",
+      "type": "bigInt",
+      "autoIncrement": true,
+      "primaryKey": true,
+      "allowNull": false,
+      "uiSchema": {
+        "type": "number",
+        "title": "ID",
+        "x-component": "InputNumber",
+        "x-read-pretty": true
+      },
+      "interface": "integer"
+    },
+    {
+      "name": "code",
+      "type": "string",
+      "interface": "input",
+      "trim": true,
+      "unique": true,
+      "allowNull": false,
+      "uiSchema": {
+        "title": "物料编码",
+        "type": "string",
+        "x-component": "Input",
+        "required": true
+      }
+    },
+    {
+      "name": "name",
+      "type": "string",
+      "interface": "input",
+      "trim": true,
+      "allowNull": false,
+      "uiSchema": {
+        "title": "物料名称",
+        "type": "string",
+        "x-component": "Input",
+        "required": true
+      }
+    },
+    {
+      "name": "spec",
+      "type": "string",
+      "interface": "input",
+      "trim": true,
+      "allowNull": true,
+      "uiSchema": {
+        "title": "规格型号",
+        "type": "string",
+        "x-component": "Input"
+      }
+    },
+    {
+      "name": "category",
+      "type": "string",
+      "interface": "select",
+      "allowNull": false,
+      "uiSchema": {
+        "title": "物料分类",
+        "type": "string",
+        "x-component": "Select",
+        "required": true,
+        "enum": [
+          {
+            "value": "raw",
+            "label": "原材料"
+          },
+          {
+            "value": "auxiliary",
+            "label": "辅料"
+          },
+          {
+            "value": "semi",
+            "label": "半成品"
+          },
+          {
+            "value": "finished",
+            "label": "成品"
+          },
+          {
+            "value": "spare",
+            "label": "备品备件"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unit",
+      "type": "string",
+      "interface": "select",
+      "allowNull": false,
+      "uiSchema": {
+        "title": "计量单位",
+        "type": "string",
+        "x-component": "Select",
+        "required": true,
+        "enum": [
+          {
+            "value": "pcs",
+            "label": "件"
+          },
+          {
+            "value": "set",
+            "label": "套"
+          },
+          {
+            "value": "kg",
+            "label": "千克"
+          },
+          {
+            "value": "m",
+            "label": "米"
+          },
+          {
+            "value": "box",
+            "label": "箱"
+          },
+          {
+            "value": "l",
+            "label": "升"
+          }
+        ]
+      }
+    },
+    {
+      "name": "brand",
+      "type": "string",
+      "interface": "input",
+      "trim": true,
+      "allowNull": true,
+      "uiSchema": {
+        "title": "品牌",
+        "type": "string",
+        "x-component": "Input"
+      }
+    },
+    {
+      "name": "barcode",
+      "type": "string",
+      "interface": "input",
+      "trim": true,
+      "allowNull": true,
+      "uiSchema": {
+        "title": "条形码",
+        "type": "string",
+        "x-component": "Input"
+      }
+    },
+    {
+      "name": "referencePrice",
+      "type": "decimal",
+      "interface": "decimal",
+      "precision": 14,
+      "scale": 2,
+      "allowNull": true,
+      "uiSchema": {
+        "title": "参考单价（元）",
+        "type": "number",
+        "x-component": "InputNumber",
+        "x-component-props": {
+          "stringMode": true,
+          "step": "0.01",
+          "min": 0
+        }
+      }
+    },
+    {
+      "name": "safetyStock",
+      "type": "decimal",
+      "interface": "decimal",
+      "precision": 14,
+      "scale": 3,
+      "allowNull": true,
+      "uiSchema": {
+        "title": "安全库存",
+        "type": "number",
+        "x-component": "InputNumber",
+        "x-component-props": {
+          "stringMode": true,
+          "step": "0.001",
+          "min": 0
+        }
+      }
+    },
+    {
+      "name": "leadTimeDays",
+      "type": "integer",
+      "interface": "integer",
+      "allowNull": true,
+      "uiSchema": {
+        "title": "采购提前期（天）",
+        "type": "number",
+        "x-component": "InputNumber",
+        "x-component-props": {
+          "step": 1,
+          "min": 0,
+          "precision": 0
+        },
+        "x-validator": "integer"
+      }
+    },
+    {
+      "name": "status",
+      "type": "string",
+      "interface": "select",
+      "allowNull": false,
+      "defaultValue": "enabled",
+      "uiSchema": {
+        "title": "物料状态",
+        "type": "string",
+        "x-component": "Select",
+        "required": true,
+        "enum": [
+          {
+            "value": "enabled",
+            "label": "启用",
+            "color": "green"
+          },
+          {
+            "value": "disabled",
+            "label": "停用",
+            "color": "default"
+          }
+        ]
+      }
+    },
+    {
+      "name": "remark",
+      "type": "text",
+      "interface": "textarea",
+      "length": "long",
+      "allowNull": true,
+      "uiSchema": {
+        "type": "string",
+        "title": "备注",
+        "x-component": "Input.TextArea",
+        "x-component-props": {
+          "rows": 3
+        }
+      }
+    },
+    {
+      "name": "createdAt",
+      "interface": "createdAt",
+      "type": "date",
+      "field": "createdAt",
+      "uiSchema": {
+        "type": "datetime",
+        "title": "创建时间",
+        "x-component": "DatePicker",
+        "x-component-props": {},
+        "x-read-pretty": true
+      }
+    },
+    {
+      "name": "updatedAt",
+      "interface": "updatedAt",
+      "type": "date",
+      "field": "updatedAt",
+      "uiSchema": {
+        "type": "datetime",
+        "title": "修改时间",
+        "x-component": "DatePicker",
+        "x-component-props": {},
+        "x-read-pretty": true
+      }
+    }
+  ]
+}
