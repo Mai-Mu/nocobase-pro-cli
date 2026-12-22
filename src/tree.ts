@@ -1,5 +1,6 @@
 import { type Obj, type Profile, ensure, ident, sha, stable } from './config.js';
 import { Api } from './http.js';
+import { defaultFormLayout } from './template.cjs';
 export const uid = (n: Obj): string => ident(n?.['x-uid'], '节点 UID');
 export const deco = (n: Obj) => n['x-decorator'];
 export const component = (n: Obj) => n['x-component'];
@@ -44,7 +45,12 @@ export function bindingPath(container: Obj, n: Obj): string {
   const key = keyOf(parent(container, n), n);
   return key.includes('.') ? key : fieldName(n);
 }
-export const columnName = (n: Obj) => bindingPath(n, one(bindings(n), '列绑定'));
+// 带详情弹窗的列还包含详情字段。列表只取列本身的绑定。
+export const columnField = (n: Obj) => {
+  const direct = kids(n).filter((x) => x['x-collection-field']);
+  return one(direct.length ? direct : bindings(n), '列绑定');
+};
+export const columnName = (n: Obj) => bindingPath(n, columnField(n));
 export const tables = (n: Obj) => walk(n).filter((c) => deco(c) === 'PerformanceTableProvider');
 export const filterBlocks = (n: Obj, target: Obj) =>
   walk(n).filter(
@@ -70,11 +76,13 @@ export const tableDefaults = [
   'refresh',
 ] as const;
 // 1.7 导出按钮以组件和 ACL 动作标识，通常没有 x-action。
-export const actionType = (n: Obj): string =>
-  component(n) === 'ExportAttachmentAction'
-    ? 'export'
-    : n['x-action'] ||
-      (/^[A-Za-z0-9_]*ProcessDocumentsAction$/.test(component(n)) ? 'processDocuments' : undefined);
+export const actionType = (n: Obj): string | undefined => {
+  if (component(n) === 'ExportAttachmentAction') return 'export';
+  if (n['x-action']) return n['x-action'];
+  if (/^[A-Za-z0-9_]*OperationDispatchAction$/.test(component(n))) return 'operationDispatch';
+  if (/^[A-Za-z0-9_]*DispatchReportAction$/.test(component(n))) return 'dispatchReport';
+  return /^[A-Za-z0-9_]*ProcessDocumentsAction$/.test(component(n)) ? 'processDocuments' : undefined;
+};
 export function actionNodes(block: Obj) {
   const bar = kids(block).find((c) => component(c) === 'ActionBar');
   const table = kids(block).find((c) => component(c) === 'HighPerformanceTable');
@@ -159,10 +167,40 @@ export function field(model: Obj, key: string) {
 export function brief({ id, title, schemaUid, parentId, type }: Obj) {
   return { id, title, schemaUid, parentId, type };
 }
+const describe = (n: Obj) => ({ uid: uid(n), type: deco(n) || component(n), collection: modelName(n) });
+export function formLayouts(schema: Obj) {
+  return walk(schema)
+    .filter((n) => ['FormBlockProvider', 'DetailsBlockProvider'].includes(deco(n)))
+    .map((n) => ({
+      ...describe(n),
+      settings: Object.fromEntries(
+        Object.keys(defaultFormLayout).map((key) => [key, n['x-component-props']?.[key] ?? null]),
+      ),
+    }));
+}
 export function inspect(schema: Obj) {
-  const describe = (n: Obj) => ({ uid: uid(n), type: deco(n) || component(n), collection: modelName(n) });
   return {
     fingerprint: revision(schema),
+    detailSubtables: walk(schema)
+      .filter((n) => deco(n) === 'DetailsBlockProvider')
+      .flatMap((provider) =>
+        walk(provider)
+          .filter(
+            (n) =>
+              component(n) === 'CollectionField' &&
+              kids(n).some((c) =>
+                ['AssociationField.SubTableV2', 'AssociationField.SubTable'].includes(component(c)),
+              ),
+          )
+          .map((n) => ({
+            provider: uid(provider),
+            uid: uid(n),
+            path: bindingPath(provider, n),
+            mode: n['x-component-props']?.mode,
+            showTitle: n['x-decorator-props']?.showTitle !== false,
+          })),
+      ),
+    formLayouts: formLayouts(schema),
     tabs: kids(schema).map(describe),
     blocks: walk(schema)
       .filter((n) =>
@@ -171,6 +209,7 @@ export function inspect(schema: Obj) {
       .map(describe),
     tables: tables(schema).map((b) => {
       const table = child(b, 'HighPerformanceTable');
+      const detailChildren = subTablePaths(table);
       return {
         ...describe(b),
         missingDefaults: tableDefaults.filter(
@@ -178,6 +217,14 @@ export function inspect(schema: Obj) {
         ),
         columns: columns(table).map((c) => ({
           field: columnName(c),
+          ...(columnField(c)['x-component-props']?.enableLink
+            ? {
+                details: bindings(columnField(c))
+                  .slice(1)
+                  .filter((n) => !detailChildren.has(n))
+                  .map((n) => bindingPath(c, n)),
+              }
+            : {}),
           uid: uid(c),
           width: c['x-component-props']?.width,
           fixed: c['x-component-props']?.fixed,
@@ -191,7 +238,7 @@ export function inspect(schema: Obj) {
             settings = n['x-action-settings'];
           return {
             uid: uid(n),
-            type: actionType(n),
+            type: actionType(n)!,
             title: n.title,
             form: bindings(n).map((x) => ({ field: fieldName(x), required: x.required })),
             fields: (
@@ -208,6 +255,9 @@ export function inspect(schema: Obj) {
   };
 }
 export class UnsupportedPath extends Error {}
+// 1.7 useFilterActionProps 的字段树从第 1 层开始，在第 3 层只保留普通字段。
+export const tableFilterDepth = 2;
+export const depthReason = '1.7 表内筛选最多跨两层关联';
 export function resolver(api: Api, model: Obj) {
   const cache = new Map<string, Obj>([[model.name, model]]);
   const lookup = (m: Obj, key: string) => {
@@ -215,13 +265,16 @@ export function resolver(api: Api, model: Obj) {
     if (!m.fields.some((v: Obj) => v.name === key)) throw new UnsupportedPath('字段不存在');
     return field(m, key);
   };
-  return async (path: string) => {
+  return async (path: string, allowDetail = false) => {
     let m = model;
     const parts = path.split('.');
-    ensure(parts.length <= 4, '字段关联层级过多');
+    if (parts.length > 5) throw new UnsupportedPath('列表字段最多跨四层关联');
     for (const name of parts.slice(0, -1)) {
       const f = lookup(m, name);
-      if (!f.target || !['belongsTo', 'hasOne'].includes(f.type))
+      // 允许通过单值关联访问所属单据的明细。整条路径只能进入一次一对多。
+      const detail = allowDetail && f.type === 'hasMany';
+      if (detail) allowDetail = false;
+      if (!f.target || (!detail && !['belongsTo', 'hasOne'].includes(f.type)))
         throw new UnsupportedPath('需要单值关联 ' + name);
       if (!cache.has(f.target)) cache.set(f.target, await api.collection(f.target));
       m = cache.get(f.target)!;
@@ -229,6 +282,24 @@ export function resolver(api: Api, model: Obj) {
     const f = lookup(m, parts.at(-1)!);
     return { binding: m.name + '.' + f.name, field: f };
   };
+}
+// 子表字段的属性键通常只有末级名称，需要从其所属关联字段恢复完整路径。
+function subTablePaths(root: Obj) {
+  const paths = new Map<Obj, string>();
+  function visit(n: Obj, key: string, owner?: string, nested = false) {
+    if (nested && owner && n['x-collection-field']) {
+      const path = key.includes('.') ? key : fieldName(n);
+      paths.set(n, path.startsWith(owner + '.') ? path : owner + '.' + path);
+    }
+    const inside =
+      nested || ['AssociationField.SubTableV2', 'AssociationField.SubTable'].includes(component(n));
+    const prefix = n['x-collection-field']
+      ? (paths.get(n) ?? (key.includes('.') ? key : fieldName(n)))
+      : owner;
+    for (const [childKey, c] of entries(n)) visit(c, childKey, prefix, inside);
+  }
+  visit(root, '');
+  return paths;
 }
 export async function verify(api: Api, schema: Obj) {
   const errors: string[] = [];
@@ -246,25 +317,33 @@ export async function verify(api: Api, schema: Obj) {
       model = await api.collection(name);
     const filters = filterBlocks(schema, b);
     const resolve = resolver(api, model);
+    const nested = subTablePaths(b);
     for (const zone of [b, ...filters]) {
       for (const n of bindings(zone)) {
-        const path = bindingPath(zone, n);
+        const path = nested.get(n) ?? bindingPath(zone, n);
         try {
-          const { binding } = await resolve(path);
+          const { binding, field: f } = await resolve(path, nested.has(n));
           if (n['x-collection-field'] !== binding) errors.push('字段绑定错误 ' + path + ' ' + uid(n));
+          const display = n['x-component-props']?.fieldNames?.label;
+          if (f.type === 'hasMany' && typeof display === 'string' && display && !nested.has(n)) {
+            const leaf = await resolve(path + '.' + display, true);
+            if (leaf.field.target) errors.push('明细标题需要末级字段 ' + path);
+          }
         } catch (e) {
           if (e instanceof Error && 'status' in e) throw e;
           errors.push('字段无效 ' + path + ' ' + uid(n));
         }
       }
     }
-    const lists = [
-      columns(child(b, 'HighPerformanceTable')).map(columnName),
-      ...filters.map((f) => bindings(f).map((n) => bindingPath(f, n))),
+    const lists: { names: string[]; allowDetail?: boolean }[] = [
+      { names: columns(child(b, 'HighPerformanceTable')).map(columnName) },
+      ...filters.map((f) => ({ names: bindings(f).map((n) => bindingPath(f, n)) })),
     ];
     const observed = new Set<string>();
     for (const a of actionNodes(b)) {
-      const kind = actionType(a);
+      const kind = actionType(a)!;
+      if (component(a) === 'ExportAttachmentAction' && typeof a.title === 'string' && a.title.includes('{{'))
+        errors.push('导出按钮标题包含未解析的表达式，请用 action configure 设置纯文本标题 ' + uid(a));
       if (observed.has(kind) && Object.values(actions).includes(kind))
         errors.push('重复按钮 ' + kind + ' ' + uid(b));
       observed.add(kind);
@@ -286,20 +365,24 @@ export async function verify(api: Api, schema: Obj) {
         a['x-component-props']?.configColumns ||
         settings?.importSettings?.importColumns ||
         settings?.exportSettings;
-      if (cols) lists.push(cols.map((v: Obj) => v.dataIndex?.join('.')));
+      if (cols) {
+        const keys = cols.map((v: Obj) => v.dataIndex?.join('.'));
+        lists.push({ names: keys, allowDetail: kind === 'filter' });
+      }
       if (['create', 'update'].includes(a['x-action'])) {
         const form = formGrid(a);
         if (modelName(parent(schema, parent(schema, form))) !== name)
           errors.push('抽屉表单绑定错误 ' + uid(a));
-        lists.push(bindings(form).map(fieldName));
+        const fields = bindings(form).map((n) => nested.get(n) ?? fieldName(n));
+        lists.push({ names: fields, allowDetail: true });
         if (!walk(a).some((x) => x['x-action'] === 'submit')) errors.push('缺少提交按钮 ' + uid(a));
       }
     }
-    for (const names of lists) {
+    for (const { names, allowDetail } of lists) {
       if (new Set(names).size !== names.length) errors.push('字段重复 ' + uid(b));
       for (const key of names)
         try {
-          await resolve(key);
+          await resolve(key, allowDetail);
         } catch (e) {
           if (e instanceof Error && 'status' in e) throw e;
           errors.push('字段未定义 ' + key + ' ' + uid(b));

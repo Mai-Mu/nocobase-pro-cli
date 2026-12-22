@@ -17,19 +17,24 @@ export const commands: Record<string, string> = {
   'page inspect': 'env !page',
   'page verify': 'env !page file',
   'page list': 'env !parent',
-  'collection create': '!env !file',
-  'field add': '!env !collection !file',
-  'field update': '!env !collection !field !title',
+  'group create': '!env !parent !key !title before',
+  'page move': '!env !page !from !parent title',
+  'collection create': '!env !file confirm-schema',
+  'field add': '!env !collection !file confirm-schema',
+  'field update': '!env !collection !field !title confirm-schema',
   'page create': '!env !parent !title !key',
   'page build': '!env !parent !file',
+  'page fill': '!env !page !file tab',
   'block add': '!env !page !type collection block tab key',
   'block layout': '!env !page !block before after',
   'block remove': '!env !page !block',
   'table columns add': '!env !page !block !fields',
   'table configure': '!env !page !block !file',
+  'details subtables': '!env !page !block !file',
+  'details current': '!env !page !block',
   'table columns update': '!env !page !block !field width fixed before after',
   'form fields add': '!env !page !block !form !fields',
-  'form layout': '!env !page !block !form !columns',
+  'form layout': '!env !page !block !form columns standard',
   'form validation': '!env !page !block !form !field !required',
   'filter add': '!env !page !block !field operator placement',
   'filter configure': '!env !page !block !field operator before after placement',
@@ -41,7 +46,7 @@ export const commands: Record<string, string> = {
   'page restore': '!env !page !backup',
 };
 export const isWrite = (cmd: string) => !cmd.startsWith('env ') && !/( inspect| verify| list)$/.test(cmd);
-const bool = new Set('dry-run json help public token-stdin allow-http'.split(' '));
+const bool = new Set('dry-run json help public token-stdin allow-http standard'.split(' '));
 export function usage(only = '') {
   const lines = Object.entries(commands)
     .filter(([cmd]) => cmd.startsWith(only))
@@ -64,8 +69,15 @@ export function usage(only = '') {
     'Orchisky · NocoBase 1.7 定制版',
     '支持 --json。云端变更可用 --dry-run 预览，写入需明确 --env。可用 --expect <before> 检查起始指纹。',
     '登录凭据仅通过本机交互或管道输入。',
+    '仅当用户明确要求建表或改字段才可提交。建表传 --confirm-schema 表名，增改字段传 --confirm-schema 表名.字段名。预览不写入。',
     '蓝图仅使用已有字段，缺项见 missing。默认使用表格内筛选，独立查询区需显式指定 form。',
     '新高性能表格自动启用筛选、方案筛选、列设置、字段排序、刷新。',
+    'page fill 按蓝图填充已有空页签，保留原链接。建页与修改页面配置自动在页底维护隐藏 Markdown，可传 --note <简短说明>。恢复备份不追加。',
+    '新表单和详情默认水平布局、标题右对齐、120 px、超长换行、显示冒号。已有表单用 form layout --standard 单独套用，--columns 仅调整每行列数。',
+    '详情中的一对多子表默认使用子表格 V2，隐藏字段标题，上方分组为「明细」。已有子表用 details subtables 指定字段 UID 和路径，保留现有列并按需补列。',
+    'details current 的 --block 指定只读详情区块 UID，补齐「详情 → 当前记录」的操作配置区，保留字段与业务按钮。',
+    'page build 支持只读资料蓝图 view=readonly。用 detailsLink 指定详情入口，exportTitle 指定导出名称。',
+    'group create 在限定的父分组下建子分组。page move 在同一范围内的两个子分组间移动页面，保留链接。两项均先预览再提交。',
     ...(!only || 'block remove'.startsWith(only)
       ? [
           'block remove 用 --block 指定区块 UID，多个用英文逗号分隔。先 --dry-run，执行时传 --expect <before>。',
@@ -86,6 +98,13 @@ export function parse(argv: string[]) {
   const flags = spec.map((k) => k.replace(/^!/, ''));
   flags.push('json');
   if (isWrite(cmd)) flags.push('dry-run', 'expect');
+  if (
+    isWrite(cmd) &&
+    (cmd === 'page build' ||
+      cmd === 'page create' ||
+      (flags.includes('page') && !['page move', 'page restore'].includes(cmd)))
+  )
+    flags.push('note');
   let tokens;
   try {
     tokens = parseArgs({
@@ -104,7 +123,19 @@ export function parse(argv: string[]) {
     ensure(o[token.name].trim(), '参数不能为空');
   }
   for (const k of spec) if (k.startsWith('!')) ensure(o[k.slice(1)], '需要 --' + k.slice(1));
+  if (cmd === 'form layout') ensure(o.columns || o.standard, '需要 --columns 或 --standard');
+  if (flags.includes('confirm-schema') && !o['dry-run'])
+    ensure(
+      o['confirm-schema'],
+      '默认禁止建表或增改字段。仅当用户明确要求时才可指定 --confirm-schema 及对应目标',
+    );
   if (cmd === 'block remove' && !o['dry-run'])
     ensure(o.expect, '删除区块请先 --dry-run，再传 --expect <before>');
+  if (cmd === 'details subtables' && !o['dry-run'])
+    ensure(o.expect, '调整详情子表请先 --dry-run，再传 --expect <before>');
+  if (cmd === 'details current' && !o['dry-run'])
+    ensure(o.expect, '补齐当前记录详情请先 --dry-run，再传 --expect <before>');
+  if (['group create', 'page move'].includes(cmd) && !o['dry-run'])
+    ensure(o.expect, '菜单变更请先 --dry-run，再传 --expect <before>');
   return { cmd, o, help: '' };
 }

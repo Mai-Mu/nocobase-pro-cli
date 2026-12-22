@@ -2,6 +2,15 @@
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 
+// 1.7 的区块布局由表单或详情外层 CardItem 保存，与网格每行列数相互独立。
+const defaultFormLayout = Object.freeze({
+  layout: 'horizontal',
+  labelAlign: 'right',
+  labelWidth: 120,
+  labelWrap: true,
+  colon: true,
+});
+
 /** 按蓝图的逻辑路径产生稳定标识，改列宽或列序时保留个人列配置的关联。 */
 function stableId(key, path) {
   const digest = createHash('sha256')
@@ -181,6 +190,7 @@ function compile(b, partial = false) {
       'CardItem',
       {
         'x-decorator': 'FormBlockProvider',
+        'x-component-props': { ...defaultFormLayout },
         'x-use-decorator-props': 'use' + prefix + 'FormBlockDecoratorProps',
         'x-decorator-props': { ...ctx, ...(!adding ? { action: 'get' } : {}) },
         'x-acl-action': collection + ':' + act,
@@ -350,7 +360,8 @@ function compile(b, partial = false) {
     }),
     exportFile: node('ExportAttachmentAction', {
       ...toolbar,
-      title: '{{ t("Export") }}',
+      // 1.7 导出组件直接显示字段标题，不解析翻译表达式。
+      title: '导出',
       'x-align': 'right',
       'x-decorator': 'ACLActionProvider',
       'x-acl-action': 'export',
@@ -457,4 +468,4 @@ function compile(b, partial = false) {
   return structuredClone({ route, schema });
 }
 
-module.exports = { compile, stableId };
+module.exports = { compile, stableId, defaultFormLayout };

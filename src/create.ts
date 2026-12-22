@@ -3,7 +3,8 @@ import { Api } from './http.js';
 import { guardModel, guardParent, field, revision, walk, uid, brief, inspect, summaryField } from './tree.js';
 import { preparePage, blank, label, supported } from './factory.js';
 import { enabled } from './policy.js';
-import { expect, free, creationLog } from './edit.js';
+import { Draft, expect, free, creationLog } from './edit.js';
+import { recordChange, withoutLogText } from './pages/changelog.js';
 
 export async function requirePlugins(api: Api, features: string[]) {
   const active = await api.plugins();
@@ -78,10 +79,18 @@ async function lookup(api: Api, name: string) {
   return list.length ? await api.collection(name) : null;
 }
 export async function metadata(api: Api, cmd: string, o: Opt) {
+  ensure(['collection create', 'field add', 'field update'].includes(cmd), '不支持的表结构操作');
+  ensure(cmd === 'field update' ? !o.file : !!o.file, '表结构命令和输入类型不匹配');
   const input = o.file ? readJson(o.file) : undefined;
   const create = cmd === 'collection create';
   const name = ident(create ? input.name : o.collection, '数据表名');
   guardModel(api.target, name);
+  const target = create ? name : name + '.' + ident(cmd === 'field add' ? input?.name : o.field, '字段名');
+  if (!o['dry-run'] || o['confirm-schema'] !== undefined)
+    ensure(
+      o['confirm-schema'] === target,
+      '仅当用户明确要求时才能改表，--confirm-schema 必须精确匹配表名或表名.字段名',
+    );
   if (create) {
     allows(input, 'name title template autoGenId titleField timestamps fields');
     label(input.title);
@@ -137,17 +146,27 @@ export async function metadata(api: Api, cmd: string, o: Opt) {
   };
   if (ready || o['dry-run']) return { ...info, status: ready ? 'unchanged' : 'preview' };
   ensure(before === hash(await lookup(api, name)), '表结构已变化，请重新预览');
-  if (create) await api.request('collections:create', {}, input);
-  else if (input) await api.request('collections/' + name + '/fields:create', {}, input);
+  if (create) await api.request('collections:create', {}, input, o['confirm-schema']);
+  else if (input) await api.request('collections/' + name + '/fields:create', {}, input, o['confirm-schema']);
   else
     await api.request(
       'collections/' + name + '/fields:update',
       { filterByTk: o.field },
       { uiSchema: { ...field(current, o.field).uiSchema, title: o.title } },
+      o['confirm-schema'],
     );
   const saved = await api.collection(name);
   ensure(check(saved), '写入后结构不符，请先回读');
   return { ...info, status: 'verified', after: hash(saved) };
+}
+export async function pagePlan(api: Api, blueprint: Obj) {
+  const m = await api.collection(blueprint.collection);
+  const plugins = await requirePlugins(api, ['high-performance-table', 'block-table']);
+  if (blueprint.view === 'readonly') {
+    const { readonlyPage } = await import('./pages/readonly.js');
+    return readonlyPage(api, m, blueprint, plugins);
+  }
+  return preparePage(m, blueprint, plugins);
 }
 export async function createPage(api: Api, cmd: string, o: Opt) {
   guardParent(api.target, o.parent);
@@ -161,19 +180,17 @@ export async function createPage(api: Api, cmd: string, o: Opt) {
   const blueprint = cmd === 'page build' ? readJson(o.file) : undefined;
   if (blueprint) guardModel(api.target, blueprint.collection);
   const { plan, missing } = blueprint
-    ? preparePage(
-        await api.collection(blueprint.collection),
-        blueprint,
-        await requirePlugins(api, ['high-performance-table', 'block-table']),
-      )
+    ? await pagePlan(api, blueprint)
     : { plan: blank(o.key, o.title), missing: [] };
   if (!plan) return { status: 'skipped', missing, changed: false };
   const route = { ...plan.route, parentId };
-  const schema = plan.schema;
+  const draft = new Draft(plan.schema);
+  recordChange(draft, cmd, o.note);
+  const schema = draft.root;
   const id = uid(schema);
   const after = revision(schema);
   const link = api.target.url + '/admin/' + id;
-  const read = async () => {
+  const read = async (existing = false) => {
     const found = await api.routes({
       $or: [{ schemaUid: id }, { menuSchemaUid: route.menuSchemaUid }, { parentId, title: route.title }],
     });
@@ -191,11 +208,18 @@ export async function createPage(api: Api, cmd: string, o: Opt) {
       '同名页面或路由标识冲突，已停止',
     );
     const actual = await api.schema(id);
-    ensure(revision(actual) === after, '已有页面配置不同，请使用增量命令保留手工配置');
-    return found[0];
+    ensure(
+      revision(actual) === after ||
+        (existing &&
+          (revision(actual) === revision(plan.schema) || withoutLogText(actual) === withoutLogText(schema))),
+      '已有页面配置不同，请使用增量命令保留手工配置',
+    );
+    return { route: found[0], actual };
   };
-  const existing = await read(),
-    before = existing ? after : sha(stable([api.target.alias, parentId, id, route.title, after]));
+  const existing = await read(true),
+    before = existing
+      ? revision(existing.actual)
+      : sha(stable([api.target.alias, parentId, id, route.title, after]));
   expect(before, o);
   const info = {
     page: id,
@@ -208,7 +232,14 @@ export async function createPage(api: Api, cmd: string, o: Opt) {
     structure: inspect(schema),
     missing,
   };
-  if (existing) return { ...info, status: 'unchanged', route: brief(existing) };
+  if (existing)
+    return {
+      ...info,
+      after: before,
+      structure: inspect(existing.actual),
+      status: 'unchanged',
+      route: brief(existing.route),
+    };
   await free(api, [route.menuSchemaUid, ...walk(schema).map(uid)]);
   if (o['dry-run']) return { ...info, status: 'preview' };
   ensure(!(await read()), '目标页面状态已变化');
@@ -224,7 +255,7 @@ export async function createPage(api: Api, cmd: string, o: Opt) {
     const saved = await read();
     ensure(saved, '页面未找到');
     log.save('verified');
-    return { ...info, status: 'verified', operation: log.operation, route: brief(saved) };
+    return { ...info, status: 'verified', operation: log.operation, route: brief(saved.route) };
   } catch (e) {
     throw Error(
       phase +

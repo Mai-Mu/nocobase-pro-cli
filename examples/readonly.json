@@ -1,0 +1,19 @@
+{
+  "key": "material-reference-v1",
+  "title": "物料",
+  "view": "readonly",
+  "collection": "t_ai_test_material",
+  "pageSize": 10,
+  "columns": [
+    { "path": "code", "title": "物料编码", "width": 160 },
+    { "path": "name", "title": "物料名称", "width": 240 },
+    { "path": "spec", "title": "规格型号", "width": 180 },
+    { "path": "status", "title": "状态", "width": 100 }
+  ],
+  "filters": [
+    { "path": "code", "title": "物料编码" },
+    { "path": "name", "title": "物料名称" }
+  ],
+  "detailsLink": "code",
+  "exportTitle": "物料资料"
+}

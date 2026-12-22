@@ -65,8 +65,52 @@ export class Draft {
         k === 'x-component' &&
         node['x-settings'] === 'fieldSettings:FilterFormItem' &&
         ['CollectionField', 'Input', 'DatePicker'].includes(v);
+      const formDisabled = k === 'x-disabled' && node['x-decorator'] === 'FormItem' && typeof v === 'boolean';
+      const prior = node['x-decorator-props'];
+      const subtableMode =
+        k === 'x-component' &&
+        ['AssociationField.SubTable', 'AssociationField.SubTableV2'].includes(node[k]) &&
+        ['AssociationField.SubTable', 'AssociationField.SubTableV2'].includes(v);
+      const subtableTitle =
+        k === 'x-decorator-props' &&
+        node['x-component'] === 'CollectionField' &&
+        node['x-decorator'] === 'FormItem' &&
+        kids(node).some((n) => n['x-component'] === 'AssociationField.SubTableV2') &&
+        typeof v?.showTitle === 'boolean' &&
+        stable(v) === stable({ ...prior, showTitle: v.showTitle });
+      const linkContext =
+        k === 'x-action-context' &&
+        node['x-component'] === 'CollectionField' &&
+        node['x-read-pretty'] === true &&
+        !node[k] &&
+        stable(v) ===
+          stable({
+            collection: node['x-collection-field']?.split('.')[0],
+            dataSource: 'main',
+          });
+      const sorting =
+        k === 'x-decorator-props' &&
+        node['x-decorator'] === 'PerformanceTableProvider' &&
+        Array.isArray(v?.params?.sort) &&
+        v.params.sort.every(
+          (name: unknown) => typeof name === 'string' && /^-?[A-Za-z_][A-Za-z0-9_]*$/.test(name),
+        ) &&
+        stable(v) === stable({ ...prior, params: { ...prior?.params, sort: v.params.sort } });
+      const pagination =
+        k === 'x-decorator-props' &&
+        node['x-decorator'] === 'PerformanceTableProvider' &&
+        Number.isInteger(v?.params?.pageSize) &&
+        v.params.pageSize >= 1 &&
+        v.params.pageSize <= 200 &&
+        stable(v) === stable({ ...prior, params: { ...prior?.params, pageSize: v.params.pageSize } });
       ensure(
         inputControl ||
+          subtableMode ||
+          subtableTitle ||
+          linkContext ||
+          formDisabled ||
+          sorting ||
+          pagination ||
           [
             'x-component-props',
             'x-action-settings',
@@ -78,7 +122,7 @@ export class Draft {
         '不允许修改此配置',
       );
       if (stable(node[k]) === stable(v)) continue;
-      if (node[k] === undefined) this.reversible = false;
+      if (node[k] === undefined || (subtableTitle && prior?.showTitle === undefined)) this.reversible = false;
       old[k] = node[k];
       patch[k] = v;
     }

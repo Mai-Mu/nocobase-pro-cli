@@ -1,6 +1,7 @@
 import { type Obj, type Opt, ident, csv, ensure, stable } from './config.js';
 import { Api } from './http.js';
 import { Draft } from './edit.js';
+import { pageLog } from './pages/changelog.js';
 import {
   one,
   parent,
@@ -27,6 +28,8 @@ import {
   tableDefaults,
   resolver,
   UnsupportedPath,
+  tableFilterDepth,
+  depthReason,
   filterBlocks,
 } from './tree.js';
 import {
@@ -46,7 +49,7 @@ import {
 } from './factory.js';
 import { requirePlugins } from './create.js';
 import { available, omit, optionalButton, placement } from './policy.js';
-import { compile } from './template.cjs';
+import { compile, defaultFormLayout } from './template.cjs';
 
 function next(p: Obj, n: Obj) {
   return kids(p)[kids(p).indexOf(n) + 1];
@@ -92,7 +95,8 @@ async function advanced(api: Api, d: Draft, cmd: string, o: Opt, b: Obj, m: Obj)
   let result = items;
   if (cmd === 'filter add' && !old) {
     try {
-      const { field } = await resolver(api, m)(o.field);
+      if (o.field.split('.').length > tableFilterDepth + 1) throw new UnsupportedPath(depthReason);
+      const { field } = await resolver(api, m)(o.field, true);
       if (field.target || field.uiSchema?.['x-display'] === 'hidden') {
         omit(d.missing, 'field', '筛选', o.field, '需要可见的末级字段');
         return;
@@ -210,6 +214,11 @@ function forms(d: Draft, cmd: string, o: Opt, b: Obj, m: Obj, t: Obj) {
     ensure(o.required === 'true' || !required(f), '不能在表单中取消数据表要求的必填');
     d.patch(n, { required: o.required === 'true' });
     return;
+  }
+  if (o.standard) {
+    const provider = parent(d.root, parent(d.root, grid));
+    patchProps(d, provider, defaultFormLayout);
+    if (!o.columns) return;
   }
   const per = count(o.columns);
   const rows = kids(grid);
@@ -354,7 +363,7 @@ function buttons(d: Draft, cmd: string, o: Opt, b: Obj, m: Obj, t: Obj) {
   }
 }
 // 空表格仅保留容器和五项默认操作，无须依赖业务字段或 Excel 插件。
-function emptyBlock(key: string, name: string) {
+export function emptyBlock(key: string, name: string, withExport = false) {
   const keys = ['seed'];
   const template: Obj = compile(
     {
@@ -379,11 +388,13 @@ function emptyBlock(key: string, name: string) {
     actions = child(block, 'ActionBar');
   table.properties = {};
   actions.properties = Object.fromEntries(
-    Object.entries<Obj>(actions.properties).filter(([, node]) =>
-      tableDefaults.some((k) => k === actionType(node)),
+    Object.entries<Obj>(actions.properties).filter(
+      ([, node]) =>
+        tableDefaults.some((k) => k === actionType(node)) || (withExport && actionType(node) === 'export'),
     ),
   );
   actions.properties.filter['x-component-props'].configColumns = [];
+  if (withExport) actions.properties.exportFile['x-action-settings'].exportSettings = [];
   block['x-component-props'].configColumns = [];
   return { tab, block, search: kids(kids(tab.properties.filters)[0])[0], table, actions };
 }
@@ -490,7 +501,8 @@ export async function modify(api: Api, d: Draft, cmd: string, o: Opt) {
         ensure(modelName(byId(existing, uid(t.block))) === name, '区块冲突');
         return;
       }
-      d.insert(grid, 'list_' + uid(t.block), t.tab.properties.list);
+      const log = pageLog(d.root);
+      d.insert(grid, 'list_' + uid(t.block), t.tab.properties.list, log?.grid === grid ? log.row : undefined);
       return;
     }
     ensure(!o.collection && !o.tab && !o.key, '查询区自动使用目标表格的表和页签');

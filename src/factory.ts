@@ -10,8 +10,21 @@ import {
   useTitle,
 } from './policy.js';
 export { supported };
-import { type Obj, ensure, csv } from './config.js';
-import { field, required, kids, walk, deco, bindings, fieldName, formGrid } from './tree.js';
+import { type Obj, ensure, csv, ident } from './config.js';
+import {
+  field,
+  required,
+  kids,
+  walk,
+  deco,
+  bindings,
+  fieldName,
+  formGrid,
+  columns,
+  columnField,
+  uid,
+} from './tree.js';
+import { attachDetails, viewAction } from './pages/details.js';
 export { stableId };
 export function label(value: any) {
   ensure(
@@ -210,7 +223,6 @@ export function generate(m: Obj, b: Obj, partial = false) {
   searchActions.search.title = '查询';
   for (const n of bindings(search)) if (field(m, fieldName(n)).defaultValue != null) n.default = null;
   create.title = '新增';
-  exportFile.title = '导出';
   for (const popup of [create, edit]) {
     popup['x-component-props'].openSize = 'large';
     const grid = formGrid(popup);
@@ -259,7 +271,42 @@ export function generate(m: Obj, b: Obj, partial = false) {
 export function preparePage(m: Obj, input: Obj, plugins: string[]) {
   const missing: Missing[] = [];
   ensure(input.columns && typeof input.columns === 'object' && !Array.isArray(input.columns), '需要列表字段');
-  const b: Obj = { ...input, columns: {}, filters: {} };
+  const {
+    titles = {},
+    formRequired = [],
+    editReadOnly = [],
+    detailsLink,
+    rowView = false,
+    bulkDelete = false,
+    ...rest
+  } = input;
+  ensure(titles && typeof titles === 'object' && !Array.isArray(titles), 'titles 应为字段标题映射');
+  for (const [key, title] of Object.entries(titles)) {
+    ident(key);
+    label(title);
+  }
+  for (const keys of [formRequired, editReadOnly]) {
+    ensure(Array.isArray(keys) && keys.length === new Set(keys).size, '表单字段配置无效或重复');
+    for (const key of keys) ident(key);
+  }
+  ensure(
+    typeof rowView === 'boolean' && typeof bulkDelete === 'boolean',
+    'rowView 和 bulkDelete 必须为布尔值',
+  );
+  if (detailsLink !== undefined) ident(detailsLink);
+  ensure(!rowView || detailsLink, '行查看按钮需要指定 detailsLink');
+  // 仅调整页面编译所用的显示信息。可输入的序列编码仍由原字段组件处理。
+  m = {
+    ...m,
+    fields: m.fields.map((f: Obj) => ({
+      ...f,
+      ...(f.interface === 'sequencev2' && f.inputable === true && f.uiSchema?.['x-component'] === 'Input'
+        ? { interface: 'input' }
+        : {}),
+      ...(Object.hasOwn(titles, f.name) ? { uiSchema: { ...f.uiSchema, title: titles[f.name] } } : {}),
+    })),
+  };
+  const b: Obj = { ...rest, columns: {}, filters: {} };
   const visible: string[] = [];
   for (const [key, w] of Object.entries(input.columns)) {
     if (!available(m, key, missing, '列表')) continue;
@@ -337,6 +384,58 @@ export function preparePage(m: Obj, input: Obj, plugins: string[]) {
     plan.filter['x-component-props'].configColumns = opts;
     plan.block['x-component-props'].configColumns = opts;
   }
+  for (const key of visible)
+    if (Object.hasOwn(titles, key)) plan.table.properties['column_' + key].title = titles[key];
+  for (const popup of [plan.create, plan.edit])
+    for (const control of bindings(formGrid(popup))) {
+      const key = fieldName(control);
+      if (Object.hasOwn(titles, key)) control.title = titles[key];
+      if (formRequired.includes(key)) control.required = true;
+      if (popup === plan.edit && editReadOnly.includes(key)) control['x-disabled'] = true;
+    }
+  if (detailsLink) {
+    if (!attachDetails(columns(plan.table), m, detailsLink, label(input.title + '详情'), 'drawer'))
+      omit(missing, 'setting', '详情入口', detailsLink, '未找到对应列表列');
+    else if (rowView) {
+      const source = columnField(plan.table.properties['column_' + detailsLink]);
+      const popup = structuredClone(source.properties.view);
+      delete popup['x-action'];
+      const row = plan.rowActions;
+      row.title = '操作';
+      row['x-component-props'].width = b.edit.length ? 160 : 104;
+      const items = row.properties.space.properties;
+      if (!b.edit.length) delete items.edit;
+      else items.edit.title = '编辑';
+      items.view = viewAction(
+        stableId(uid(plan.block), 'row-view'),
+        source['x-action-context'],
+        '查看',
+        popup,
+      );
+      plan.table.properties.rowActions = row;
+    }
+  }
+  // 删除仅在蓝图明确启用时生成原生按钮，CLI 不调用业务记录删除接口。
+  if (bulkDelete)
+    plan.actions.properties.bulkDelete = {
+      type: 'void',
+      'x-uid': stableId(uid(plan.block), 'bulk-delete'),
+      title: '删除',
+      'x-align': 'right',
+      'x-action': 'destroy',
+      'x-component': 'Action',
+      'x-use-component-props': 'useBulkDestroyActionProps',
+      'x-component-props': {
+        icon: 'DeleteOutlined',
+        confirm: { title: '删除记录', content: '确定删除选中的记录吗？' },
+      },
+      'x-toolbar': 'ActionSchemaToolbar',
+      'x-settings': 'actionSettings:bulkDelete',
+      'x-decorator': 'ACLActionProvider',
+      'x-acl-action': m.name + ':destroy',
+      'x-acl-action-props': { skipScopeCheck: true },
+      'x-action-settings': { triggerWorkflows: [] },
+    };
   reportButtons(missing, b.buttons, plan.block);
   return { plan, missing };
 }

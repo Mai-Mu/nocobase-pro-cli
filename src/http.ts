@@ -14,11 +14,25 @@ export class Api {
     readonly target: Profile,
     private token = '',
   ) {}
-  async request(action: string, params: Obj = {}, body?: unknown): Promise<any> {
+  async request(action: string, params: Obj = {}, body?: unknown, confirmedSchema?: string): Promise<any> {
     const p = this.target;
     const modifying = body !== undefined && action !== 'auth:signIn';
     if (modifying) {
       ensure(p.mode === 'sandbox', '只读环境禁止写入');
+      // 页面配置与表结构写入分开。即使内部代码直接调用请求层，也需核对实际写入目标。
+      if (
+        !/^(?:desktopRoutes:(?:create|update|move)|uiSchemas:(?:insert|batchPatch|(?:insertAdjacent|remove)\/[\w-]+))$/.test(
+          action,
+        )
+      ) {
+        const fieldAction = /^collections\/([\w-]+)\/fields:(create|update)$/.exec(action);
+        const name = action === 'collections:create' ? ident((body as Obj)?.name) : fieldAction?.[1];
+        ensure(name && p.prefix && name.startsWith(p.prefix), '不支持的写入或目标表超出范围');
+        const target = fieldAction
+          ? name + '.' + ident(fieldAction[2] === 'create' ? (body as Obj)?.name : params.filterByTk)
+          : name;
+        ensure(confirmedSchema === target, '默认禁止建表或增改字段，缺少与目标匹配的 --confirm-schema');
+      }
       unchanged(p);
     }
     const u = new URL(p.url + p.api + action);

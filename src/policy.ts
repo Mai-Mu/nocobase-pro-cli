@@ -14,6 +14,8 @@ const aliases: Record<string, string> = {
   新增: 'create',
   编辑: 'update',
   工艺文件: 'processDocuments',
+  工序派工: 'operationDispatch',
+  派工单汇报: 'dispatchReport',
   导入: 'importXlsx',
   导出: 'export',
 };

@@ -1,11 +1,23 @@
 const assert = require('node:assert/strict');
 module.exports = async ({ cli, agent, cliRoot, parentId }) => {
-  await cli('collection create --file examples/material.json');
-  const r = await cli('collection create --file examples/material.json');
+  await cli('collection create --file examples/material.json --confirm-schema t_ai_test_material');
+  const r = await cli('collection create --file examples/material.json --confirm-schema t_ai_test_material');
   assert.equal(r.status, 'unchanged');
   const name = 't_ai_test_material';
-  await cli('field add --collection ' + name + ' --file examples/field.json');
-  await cli('field update --collection ' + name + ' --field purchaseDays --title 采购周期天数');
+  await cli(
+    'field add --collection ' +
+      name +
+      ' --file examples/field.json --confirm-schema ' +
+      name +
+      '.purchaseDays',
+  );
+  await cli(
+    'field update --collection ' +
+      name +
+      ' --field purchaseDays --title 采购周期天数 --confirm-schema ' +
+      name +
+      '.purchaseDays',
+  );
   const build = 'page build --parent ' + parentId + ' --file examples/page.json';
   const res = await cli(build);
   const repeat = await cli(build);
@@ -13,6 +25,7 @@ module.exports = async ({ cli, agent, cliRoot, parentId }) => {
   const page = ' --page ' + res.page;
   const v = await cli('page verify' + page + ' --file examples/page.json');
   assert.equal(v.valid, true);
+  assert.ok(v.changeLog.hidden && v.changeLog.last);
   assert.equal(v.tables[0].filters.length, 0);
   assert.deepEqual(v.tables[0].missingDefaults, []);
   const partial = await cli('page build --parent ' + parentId + ' --file examples/partial-page.json');
@@ -68,6 +81,16 @@ module.exports = async ({ cli, agent, cliRoot, parentId }) => {
   }
   const empty = await cli('page create --parent ' + parentId + ' --title 新页面 --key blank-test');
   const p2 = ' --page ' + empty.page;
+  const log = (await cli('page inspect' + p2)).changeLog;
+  assert.ok(log.hidden && log.last);
+  const fill = 'page fill' + p2 + ' --file examples/page.json --note 填充物料列表';
+  const filled = await cli(fill);
+  assert.equal(filled.status, 'verified');
+  assert.equal((await cli(fill)).status, 'unchanged');
+  const populated = await cli('page verify' + p2 + ' --file examples/page.json');
+  assert.ok(populated.valid);
+  assert.deepEqual(populated.changeLog, log);
+  assert.equal((await cli('page restore' + p2 + ' --backup ' + filled.backup)).after, filled.before);
   const add = 'block add --type table --collection ' + name + p2;
   await cli(add);
   await cli(add);
@@ -114,7 +137,8 @@ module.exports = async ({ cli, agent, cliRoot, parentId }) => {
     assert.equal(current.fingerprint, preview.after);
     assert.equal(current.tabs[0].uid, summary.tabs[0].uid);
     assert.equal(current.tables.length, ids === filterId ? 1 : 0);
-    if (ids !== filterId) assert.equal(current.nodeCount, 2);
+    assert.deepEqual(current.changeLog, log);
+    if (ids !== filterId) assert.equal(current.nodeCount, 5); // 页面、页签和页底日志的行、列、区块
     const restored = await cli('page restore' + p2 + ' --backup ' + result.backup);
     assert.equal(restored.after, summary.fingerprint);
   }
