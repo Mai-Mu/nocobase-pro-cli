@@ -30,6 +30,7 @@ function comparison(schema: Obj, name: string) {
         formLayouts: formLayouts(n).map(({ uid, ...form }) => form),
         pageSize: n['x-decorator-props']?.params?.pageSize,
         sort: n['x-decorator-props']?.params?.sort,
+        dataScope: n['x-decorator-props']?.params?.filter,
         actions: Object.fromEntries(
           t.actions
             .filter((a) =>

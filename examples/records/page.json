@@ -1,0 +1,26 @@
+{
+  "key": "mobile-records-v1",
+  "title": "移动端操作记录",
+  "view": "readonly",
+  "collection": "t_ai_test_line",
+  "pageSize": 15,
+  "sort": ["-createdAt", "-id"],
+  "dataScope": [
+    { "path": "head.source", "eq": "MOBILE" },
+    { "path": "head.code", "notEmpty": true }
+  ],
+  "columns": [
+    { "path": "createdAt", "title": "操作时间", "width": 202, "showTime": true },
+    { "path": "head.code", "title": "单号", "width": 180 },
+    { "path": "code", "title": "明细编码", "width": 160 },
+    { "path": "name", "title": "名称", "width": 200 }
+  ],
+  "filters": [
+    { "path": "head.code", "title": "单号" },
+    { "path": "code", "title": "明细编码" },
+    { "path": "createdAt", "title": "操作时间" }
+  ],
+  "rowView": true,
+  "exportTitle": "移动端操作记录",
+  "buttons": ["查看", "导出"]
+}

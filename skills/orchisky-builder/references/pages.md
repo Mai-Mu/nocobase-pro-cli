@@ -9,6 +9,7 @@
 - 整页先确认主库模型，根据 [蓝图](../../../examples/page.json) 填写新 key、名称和字段。使用 `page build` 创建整页，只有明确要求空页时用 `page create`。已存在空页面用 `page fill` 保留入口和页签。已有业务区块的页面通过单项命令增量修改。用 `buttons` 列出期望检查的按钮名。示例见[带缺项的蓝图](../../../examples/partial-page.json)。
 - 资料由外部系统维护、页面只做查询时，优先用 [只读资料蓝图](../../../examples/readonly.json) 和 `page build`。用 `detailsLink` 配编码详情，按需加 `exportTitle`。不把普通更新时间当成 ERP 同步时间，不用静态演示数据或刷新按钮充当真实同步。没有数据源时不要新建空白页或改表。已有空页可按用户明确要求单独整理菜单。
 - 普通单表蓝图可用 `titles` 覆盖页面显示标题、`formRequired` 设置表单必填、`editReadOnly` 锁定编辑字段。编码作为关联键时优先在编辑中锁定。用 `detailsLink` 配合 `rowView: true` 生成当前记录的编码链接和行查看。仅当需求有选中删除时配置 `bulkDelete: true`，保留原生确认，不用业务记录试删。
+- 按明细搭建只读操作记录、指定固定条件或核对弹窗时，见[操作记录和弹窗验收](records.md)。
 
 ## 删除指定区块
 

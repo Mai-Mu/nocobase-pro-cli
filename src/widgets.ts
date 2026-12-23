@@ -20,6 +20,9 @@ import {
   required,
   columns,
   columnName,
+  columnField,
+  field,
+  keyOf,
   formGrid,
   findAction,
   actionNodes,
@@ -279,7 +282,45 @@ function tableColumns(d: Draft, cmd: string, o: Opt, b: Obj, m: Obj, t: Obj) {
   }
   const node = one(matching, '目标列');
   const props: Obj = {};
-  ensure(o.width || o.fixed || o.before || o.after, '请指定列宽、固定方式或排序');
+  ensure(o.width || o.fixed || o.before || o.after || o['show-time'], '请指定列宽、固定方式、排序或显示时间');
+  if (o['show-time']) {
+    const f = field(m, o.field);
+    const binding = m.name + '.' + f.name;
+    const control = columnField(node);
+    ensure(
+      ['createdAt', 'updatedAt', 'datetime', 'datetimeNoTz'].includes(f.interface) &&
+        control['x-collection-field'] === binding,
+      '显示时间需要本表日期时间字段',
+    );
+    const format = { showTime: true, dateFormat: 'YYYY-MM-DD', timeFormat: 'HH:mm:ss' };
+    patchProps(d, control, {
+      dataPickerFormat: { ...control['x-component-props']?.dataPickerFormat, picker: 'date', ...format },
+    });
+    // 只同步本表当前记录的直接详情字段，不进入关联详情、子表或表单。
+    for (const provider of walk(table).filter((n) => deco(n) === 'DetailsBlockProvider')) {
+      const p = provider['x-decorator-props'];
+      if (
+        modelName(provider) !== m.name ||
+        p.dataSource !== 'main' ||
+        p.action !== 'get' ||
+        !p.readPretty ||
+        p.association ||
+        p.resource ||
+        p.params
+      )
+        continue;
+      const view = child(provider, 'Details');
+      for (const item of bindings(view)) {
+        if (item['x-collection-field'] !== binding || deco(item) !== 'FormItem' || !item['x-read-pretty'])
+          continue;
+        let cur = parent(view, item);
+        if (keyOf(cur, item) !== f.name) continue;
+        while (cur !== view && ['Grid.Col', 'Grid.Row', 'Grid'].includes(component(cur)))
+          cur = parent(view, cur);
+        if (cur === view) patchProps(d, item, format);
+      }
+    }
+  }
   if (o.width) props.width = width(o.width);
   if (o.fixed) {
     ensure(['left', 'right', 'none'].includes(o.fixed), '固定方式为 left、right 或 none');
@@ -386,6 +427,8 @@ export function emptyBlock(key: string, name: string, withExport = false) {
   const block = kids(kids(tab.properties.list)[0])[0];
   const table = child(block, 'HighPerformanceTable'),
     actions = child(block, 'ActionBar');
+  const actionColumn = table.properties.rowActions;
+  child(actionColumn, 'Space').properties = {};
   table.properties = {};
   actions.properties = Object.fromEntries(
     Object.entries<Obj>(actions.properties).filter(
@@ -396,7 +439,7 @@ export function emptyBlock(key: string, name: string, withExport = false) {
   actions.properties.filter['x-component-props'].configColumns = [];
   if (withExport) actions.properties.exportFile['x-action-settings'].exportSettings = [];
   block['x-component-props'].configColumns = [];
-  return { tab, block, search: kids(kids(tab.properties.filters)[0])[0], table, actions };
+  return { tab, block, search: kids(kids(tab.properties.filters)[0])[0], table, actions, actionColumn };
 }
 // 删除前验证完整选择和外部筛选绑定。只清理本次删除后变空的列或行。
 function removeBlocks(api: Api, d: Draft, o: Opt) {

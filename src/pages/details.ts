@@ -53,6 +53,19 @@ export function attachDetails(
     nativeRender: true,
   };
   source['x-action-context'] = ctx;
+  source.properties = { view: currentPopup(cols, ctx, title, uid(source), multiLabels) };
+  return true;
+}
+
+// 行操作以本行主键打开详情，关联列只用于展示，不把跳转目标改成关联单据。
+export function currentRowView(cols: Obj[], collection: string, title: string, key: string) {
+  const ctx = { collection, dataSource: 'main' };
+  const popup = currentPopup(cols, ctx, title, key, new Map());
+  delete popup['x-action'];
+  return viewAction(key, ctx, '查看', popup);
+}
+
+function currentPopup(cols: Obj[], ctx: Obj, title: string, key: string, multiLabels: Map<string, string>) {
   const rows: Obj = {};
   const nested: Array<{ control: Obj; path: string; binding: string }> = [];
   // 普通字段先排版，一对多字段独立成组，共用一个标题。
@@ -63,7 +76,7 @@ export function attachDetails(
     if (index === simple.length) rows.heading = detailHeading();
     const rowName = index < simple.length ? 'row' + Math.floor(index / 2) : 'line' + (index - simple.length);
     const row = (rows[rowName] ??= node('Grid.Row', {}, {}));
-    const names = columnField(col)['x-component-props']?.fieldNames;
+    const { fieldNames: names, dataPickerFormat } = columnField(col)['x-component-props'] ?? {};
     const control = {
       type: 'string',
       title: col.title,
@@ -75,6 +88,13 @@ export function attachDetails(
       'x-collection-field': columnField(col)['x-collection-field'],
       'x-component-props': {
         nativeRender: true,
+        ...(dataPickerFormat?.showTime === true
+          ? {
+              showTime: true,
+              dateFormat: dataPickerFormat.dateFormat,
+              timeFormat: dataPickerFormat.timeFormat,
+            }
+          : {}),
         ...(names?.label && names.value ? { fieldNames: { label: names.label, value: names.value } } : {}),
       },
     };
@@ -84,7 +104,7 @@ export function attachDetails(
   }
   const popup = detailPopup(ctx, title, rows);
   popup['x-action'] = 'view';
-  walk(popup).forEach((n, i) => (n['x-uid'] = stableId(uid(source), 'detail-' + i)));
+  walk(popup).forEach((n, i) => (n['x-uid'] = stableId(key, 'detail-' + i)));
   // 1.7 的详情标签不解析多层标题路径。只读子表按明细逐行解析，子节点独立编号。
   for (const { control, path, binding } of nested) {
     Object.assign(control, subtableProps());
@@ -92,8 +112,7 @@ export function attachDetails(
     walk(table).forEach((n, i) => (n['x-uid'] = stableId(uid(control), 'nested-' + i)));
     control.properties = { table };
   }
-  source.properties = { view: popup };
-  return true;
+  return popup;
 }
 
 export function detailTable(columns: Obj[]) {

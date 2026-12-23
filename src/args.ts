@@ -16,6 +16,7 @@ export const commands: Record<string, string> = {
   'field inspect': 'env !collection !field',
   'page inspect': 'env !page',
   'page verify': 'env !page file',
+  'sample ensure': '!env !page !block file',
   'page list': 'env !parent',
   'group create': '!env !parent !key !title before',
   'page move': '!env !page !from !parent title',
@@ -32,7 +33,7 @@ export const commands: Record<string, string> = {
   'table configure': '!env !page !block !file',
   'details subtables': '!env !page !block !file',
   'details current': '!env !page !block',
-  'table columns update': '!env !page !block !field width fixed before after',
+  'table columns update': '!env !page !block !field width fixed before after show-time',
   'form fields add': '!env !page !block !form !fields',
   'form layout': '!env !page !block !form columns standard',
   'form validation': '!env !page !block !form !field !required',
@@ -46,7 +47,7 @@ export const commands: Record<string, string> = {
   'page restore': '!env !page !backup',
 };
 export const isWrite = (cmd: string) => !cmd.startsWith('env ') && !/( inspect| verify| list)$/.test(cmd);
-const bool = new Set('dry-run json help public token-stdin allow-http standard'.split(' '));
+const bool = new Set('dry-run json help public token-stdin allow-http standard show-time'.split(' '));
 export function usage(only = '') {
   const lines = Object.entries(commands)
     .filter(([cmd]) => cmd.startsWith(only))
@@ -77,6 +78,7 @@ export function usage(only = '') {
     '详情中的一对多子表默认使用子表格 V2，隐藏字段标题，上方分组为「明细」。已有子表用 details subtables 指定字段 UID 和路径，保留现有列并按需补列。',
     'details current 的 --block 指定只读详情区块 UID，补齐「详情 → 当前记录」的操作配置区，保留字段与业务按钮。',
     'page build 支持只读资料蓝图 view=readonly。用 detailsLink 指定详情入口，exportTitle 指定导出名称。',
+    '搭完表格后用 sample ensure --dry-run 检查详情入口和固定范围。空表用 --file 预览一行测试数据，带 --expect 提交。只用于获准的测试沙箱。',
     'group create 在限定的父分组下建子分组。page move 在同一范围内的两个子分组间移动页面，保留链接。两项均先预览再提交。',
     ...(!only || 'block remove'.startsWith(only)
       ? [
@@ -102,7 +104,7 @@ export function parse(argv: string[]) {
     isWrite(cmd) &&
     (cmd === 'page build' ||
       cmd === 'page create' ||
-      (flags.includes('page') && !['page move', 'page restore'].includes(cmd)))
+      (flags.includes('page') && !['page move', 'page restore', 'sample ensure'].includes(cmd)))
   )
     flags.push('note');
   let tokens;
@@ -124,6 +126,8 @@ export function parse(argv: string[]) {
   }
   for (const k of spec) if (k.startsWith('!')) ensure(o[k.slice(1)], '需要 --' + k.slice(1));
   if (cmd === 'form layout') ensure(o.columns || o.standard, '需要 --columns 或 --standard');
+  if (cmd === 'sample ensure' && !o['dry-run'])
+    ensure(o.file && o.expect, '请先用 --file 和 --dry-run 预览测试数据，再传 --expect <before>');
   if (flags.includes('confirm-schema') && !o['dry-run'])
     ensure(
       o['confirm-schema'],

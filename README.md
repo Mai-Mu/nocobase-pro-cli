@@ -14,12 +14,14 @@
 | 查看表字段、页面和区块标识 | `collection inspect` · `page list` · `page inspect` |
 | 建菜单分组、移动页面并保留链接 | `group create` · `page move` |
 | 只读列表、编码详情和导出 | `page build` · [只读蓝图](examples/readonly.json) |
+| 操作记录、固定数据范围和行内查看 | `page build` · [操作记录蓝图](examples/records/page.json) |
 | 通过蓝图新建页面、填充已有空页或补齐列表 | `page build` · `page fill` · `table configure` |
 | 放置、移动或移除指定区块 | `block add` · `block layout` · `block remove` |
-| 微调列、筛选、抽屉和按钮 | `table columns add` · `filter add` · `form fields add` · `action add` |
+| 微调列、筛选、抽屉和按钮 | `table columns add` · `table columns update` · `filter add` · `form fields add` · `action add` |
 | 当前记录详情和一对多明细子表 | `details current` · `details subtables` |
 | 配置导入查重及导出字段 | `import configure` · `export configure` |
 | 回读检查和恢复可逆变更 | `page verify` · `page restore` |
+| 在授权测试沙箱验收空表的弹窗 | [`sample ensure`](docs/操作手册.md#空列表的详情验收) |
 
 **所有任务默认禁止建表、加字段和修改表字段。** 仅当用户明确要求相应数据库操作时，才可用专用命令传入精确的 `--confirm-schema` 目标。详见[表结构规则](docs/操作手册.md#02-数据表)。
 
@@ -91,7 +93,9 @@ node dist/cli.js page verify --env lab-test --page PAGE_UID --file examples/page
 
 > 在已有空页里按蓝图搭建列表，保留原链接。点击编码查看当前记录，明细用子表格 V2。完成后检查页底修改记录。
 
-[操作手册](docs/操作手册.md#按任务查找命令) 按功能列出 41 条命令及对应的自然语言示例。项目级 Skill 的入口是 [SKILL.md](skills/orchisky-builder/SKILL.md)，其中引用的操作手册和示例随项目一起提供。使用时请保留仓库目录结构。
+[操作手册](docs/操作手册.md#按任务查找命令) 按功能列出 42 条命令及对应的自然语言示例。项目级 Skill 的入口是 [SKILL.md](skills/orchisky-builder/SKILL.md)，其中引用的操作手册和示例随项目一起提供。使用时请保留仓库目录结构。
+
+在已获准的测试沙箱搭建带详情或二级弹窗的表格后，Agent 会按固定范围查空，仅缺数据时用 [sample ensure](docs/操作手册.md#空列表的详情验收) 补一条可识别的样例，打开弹窗核对。已有数据时不重复插入。
 
 ## 数据与恢复
 
@@ -111,8 +115,10 @@ npm pack
 | 路径 | 内容 |
 | --- | --- |
 | [src/](src/) | CLI 入口、环境与 API 客户端、蓝图编译、区块配置和增量编辑 |
-| [src/pages/](src/pages/) | 菜单、空页填充、只读页、详情、修改记录和页面核对 |
+| [src/pages/](src/pages/) | 菜单、空页填充、只读页、[固定范围与排序](src/pages/query.ts)、详情、修改记录和页面核对 |
+| [src/sample.ts](src/sample.ts) | 检查弹窗和固定范围，预览、写入并回读一条测试样例 |
 | [examples/](examples/) | [整页](examples/page.json)、[只读](examples/readonly.json)、[缺项](examples/partial-page.json)、表与字段示例 |
-| [skills/orchisky-builder/](skills/orchisky-builder/) | Agent 默认规则及界面描述，按任务查阅[菜单和页面](skills/orchisky-builder/references/pages.md)与[列表和详情](skills/orchisky-builder/references/tables.md) |
+| [examples/records/](examples/records/) | 配套的[操作记录蓝图](examples/records/page.json)和[虚构测试样例](examples/records/sample.json) |
+| [skills/orchisky-builder/](skills/orchisky-builder/) | Agent 默认规则及界面描述，按任务查阅[菜单和页面](skills/orchisky-builder/references/pages.md)、[列表和详情](skills/orchisky-builder/references/tables.md)、[操作记录和弹窗验收](skills/orchisky-builder/references/records.md) |
 | [test/](test/) | 按功能划分的测试、共享样例和可选的 [1.7.20 兼容性测试](test/compat/) |
 | [docs/](docs/) | [操作手册](docs/操作手册.md)、[设计目标](docs/设计目标.md)、[阶段目标](docs/阶段目标.md)及[验收记录](docs/验收记录.md) |

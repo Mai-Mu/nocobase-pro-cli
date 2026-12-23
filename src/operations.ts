@@ -27,6 +27,7 @@ export async function run(api: Api, cmd: string, o: Opt) {
   const read = cmd === 'page inspect' || cmd === 'page verify';
   const page = await loadPage(api, o.page, !read);
   if (read) return readPage(api, page, cmd, o);
+  if (cmd === 'sample ensure') return api.ensureSample(page, o);
   const draft = new Draft(page.schema);
   if (cmd === 'page restore') restore(api, draft, o);
   else if (cmd === 'page fill') await fillPage(api, draft, o);

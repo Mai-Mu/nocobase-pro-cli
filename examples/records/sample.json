@@ -1,0 +1,11 @@
+{
+  "collection": "t_ai_test_line",
+  "marker": "code",
+  "values": { "code": "TEST-LINE-001", "name": "弹窗验收样例" },
+  "parent": {
+    "relation": "head",
+    "children": "lines",
+    "marker": "code",
+    "values": { "code": "TEST-HEAD-001", "source": "MOBILE", "approvalStatus": "UNREVIEWED" }
+  }
+}

@@ -1,6 +1,6 @@
 {
   "name": "nocobase-pro-cli",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "通过 API 管理定制版 NocoBase 1.7 的多环境页面、表格与表单",
   "repository": {
     "type": "git",

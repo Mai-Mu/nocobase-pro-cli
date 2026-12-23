@@ -18,6 +18,8 @@ backups/
 snapshots/
 before-*.json
 *.local.*
+/sample.json
+/*-sample.json
 /登录*.cmd
 .env
 .env.*

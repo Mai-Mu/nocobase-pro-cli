@@ -1,4 +1,5 @@
-import { type Profile, type Obj, ensure, unchanged, ident } from './config.js';
+import { type Profile, type Obj, type Opt, ensure, unchanged, ident } from './config.js';
+import { ensureSample } from './sample.js';
 
 export class ApiError extends Error {
   constructor(
@@ -35,6 +36,18 @@ export class Api {
       }
       unchanged(p);
     }
+    return this.#send(action, params, body);
+  }
+  // 样例走单独的空表检查，不开放通用业务表写入。
+  ensureSample(page: { route: Obj; schema: Obj }, o: Opt) {
+    return ensureSample(this, page, o, (name, body) => {
+      unchanged(this.target);
+      return this.#send(ident(name) + ':create', {}, body);
+    });
+  }
+  async #send(action: string, params: Obj, body?: unknown): Promise<any> {
+    const p = this.target;
+    const modifying = body !== undefined && action !== 'auth:signIn';
     const u = new URL(p.url + p.api + action);
     ensure(
       u.origin === new URL(p.url).origin && !action.includes('..') && /^[\w:/-]+$/.test(action),

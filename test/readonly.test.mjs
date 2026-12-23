@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { configOf } from '../dist/config.js';
 import { pagePlan } from '../dist/create.js';
 import { run } from '../dist/operations.js';
+import { Draft } from '../dist/edit.js';
+import { modify } from '../dist/widgets.js';
+import { parse } from '../dist/args.js';
 import { inspect, verify, walk, uid } from '../dist/tree.js';
 import { model } from './fixtures.mjs';
 
@@ -64,6 +69,154 @@ test('只读列表保留关联列和只读弹窗，不产生表单及写入动�
     spec,
   );
   assert.ok(!inspect(off.plan.schema).tables[0].actions.some((a) => a.type === 'export'));
+});
+
+test('只读记录按明细查单头，固定范围与交互筛选独立，行查看绑定本条明细', async (t) => {
+  const lines = structuredClone(model);
+  lines.fields.push({ name: 'order', type: 'belongsTo', interface: 'm2o', target: 'orders' });
+  const orders = {
+    name: 'orders',
+    fields: [
+      { name: 'number', interface: 'input' },
+      { name: 'origin', interface: 'select', uiSchema: { enum: [{ value: 'mobile', label: '移动端' }] } },
+    ],
+  };
+  const api = {
+    target,
+    plugins: async () => ['high-performance-table', 'block-table', 'action-export-pro'],
+    collection: async (name) => (name === lines.name ? lines : orders),
+  };
+  const spec = {
+    key: 'sample-history',
+    view: 'readonly',
+    title: '操作记录',
+    collection: lines.name,
+    pageSize: 15,
+    sort: ['-createdAt', '-id'],
+    dataScope: [
+      { path: 'order.origin', eq: 'mobile' },
+      { path: 'order.number', notEmpty: true },
+    ],
+    columns: [
+      { path: 'order.number', title: '来源单号' },
+      { path: 'name', title: '名称' },
+    ],
+    filters: [{ path: 'name', title: '名称' }],
+    buttons: ['查看', '导出'],
+    rowView: true,
+    exportTitle: '操作记录',
+  };
+  const { plan, missing } = await pagePlan(api, spec);
+  assert.deepEqual(missing, []);
+  const params = plan.block['x-decorator-props'].params;
+  assert.deepEqual(params.filter, {
+    $and: [{ order: { origin: { $eq: 'mobile' } } }, { order: { number: { $notEmpty: true } } }],
+  });
+  assert.deepEqual(params.sort, ['-createdAt', '-id']);
+  assert.equal(params.pageSize, 15);
+  const table = inspect(plan.schema).tables[0];
+  assert.deepEqual(table.filters, []);
+  assert.deepEqual(table.actions.find((a) => a.type === 'filter').fields, ['name']);
+  assert.deepEqual(table.actions.find((a) => a.type === 'export').fields, ['order.number', 'name']);
+  const view = table.actions.find((a) => a.type === 'view');
+  assert.equal(view.form.length, 2);
+  const nodes = walk(plan.schema);
+  assert.equal(
+    nodes.find((n) => n['x-decorator'] === 'DetailsBlockProvider')['x-decorator-props'].collection,
+    lines.name,
+  );
+  assert.equal(
+    nodes.some((n) => ['create', 'update', 'destroy', 'submit'].includes(n['x-action'])),
+    false,
+  );
+  const dir = mkdtempSync(join(tmpdir(), 'orchisky-record-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'page.json');
+  writeFileSync(file, JSON.stringify(spec));
+  const check = () =>
+    run({ ...api, route: async () => plan.route, schema: async () => plan.schema }, 'page verify', {
+      page: uid(plan.schema),
+      file,
+    });
+  assert.equal((await check()).valid, true);
+  delete params.filter;
+  assert.equal((await check()).differences[0].key, 'dataScope');
+  for (const bad of [
+    { sort: ['invalid'] },
+    { sort: ['id', '-id'] },
+    { dataScope: [{ path: 'order.missing', notEmpty: true }] },
+    { dataScope: [{ path: 'order.origin', eq: 'unknown' }] },
+    { dataScope: [{ path: 'name', eq: '{{user}}' }] },
+    { dataScope: [{ path: 'name', eq: { $ne: null } }] },
+    { dataScope: [] },
+    { rowView: 'true' },
+  ])
+    await assert.rejects(pagePlan(api, { ...spec, ...bad }));
+});
+
+test('只读操作时间按需显示到秒，详情沿用列表格式，不影响普通列', async () => {
+  const api = {
+    target,
+    plugins: async () => ['high-performance-table', 'block-table'],
+    collection: async () => model,
+  };
+  const build = (path, showTime) =>
+    pagePlan(api, {
+      key: 'timestamp-log',
+      view: 'readonly',
+      title: '操作记录',
+      collection: model.name,
+      columns: [{ path, title: '操作时间', showTime }],
+      rowView: true,
+      filters: [],
+    });
+  const fields = async (option) =>
+    walk((await build('createdAt', option)).plan.schema)
+      .filter((n) => n['x-collection-field'] === model.name + '.createdAt')
+      .map((n) => n['x-component-props']);
+  const found = await fields(true);
+  assert.equal(found.length, 2);
+  const format = { showTime: true, dateFormat: 'YYYY-MM-DD', timeFormat: 'HH:mm:ss' };
+  assert.ok(
+    found.some((p) => p.dataPickerFormat?.timeFormat === format.timeFormat && p.dataPickerFormat.showTime),
+  );
+  assert.ok(
+    found.some((p) => p.showTime && p.timeFormat === format.timeFormat && p.dateFormat === format.dateFormat),
+  );
+  assert.ok((await fields(undefined)).every((p) => !p.showTime && !p.dataPickerFormat));
+  await assert.rejects(build('name', true), /showTime/);
+  await assert.rejects(build('createdAt', 'true'), /showTime/);
+  const { plan } = await build('createdAt', undefined);
+  const { cmd, o } = parse([
+    'table',
+    'columns',
+    'update',
+    '--env',
+    'lab',
+    '--page',
+    uid(plan.schema),
+    '--block',
+    uid(plan.block),
+    '--field',
+    'createdAt',
+    '--show-time',
+  ]);
+  const d = new Draft(plan.schema);
+  await modify(api, d, cmd, o);
+  assert.equal(d.changes.length, 2);
+  assert.deepEqual(
+    walk(d.root)
+      .filter((n) => n['x-collection-field'] === model.name + '.createdAt')
+      .map((n) => n['x-component-props']),
+    found,
+  );
+  await modify(api, d, cmd, o);
+  assert.equal(d.changes.length, 2);
+  const ordinary = (await build('name', undefined)).plan;
+  await assert.rejects(
+    modify(api, new Draft(ordinary.schema), cmd, { ...o, field: 'name', block: uid(ordinary.block) }),
+    /日期时间/,
+  );
 });
 
 test('导出按钮直接显示标题，校验拦截旧翻译表达式并允许自定义纯文本', async () => {
