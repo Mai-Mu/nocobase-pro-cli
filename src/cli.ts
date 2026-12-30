@@ -4,14 +4,25 @@ import { parse, isWrite } from './args.js';
 import { Api, ApiError } from './http.js';
 import { link, login } from './login.js';
 import { run } from './operations.js';
+import { setup, version } from './setup.js';
 
 async function main() {
+  if (process.argv.length === 3 && process.argv[2] === '--version') {
+    console.log(version);
+    return;
+  }
   const { cmd, help, o } = parse(process.argv.slice(2));
   if (help) {
     console.log(help);
     return;
   }
   const print = (value: unknown) => console.log(JSON.stringify(value, null, o.json ? 0 : 2));
+  if (cmd === 'setup') {
+    const result = setup(o);
+    print(result);
+    if (!result.ok) process.exitCode = 1;
+    return;
+  }
   if (cmd === 'env link') {
     print(await link(o));
     return;

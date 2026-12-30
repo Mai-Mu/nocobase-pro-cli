@@ -3,6 +3,7 @@ import { ensure, type Opt } from './config.js';
 
 const envFlags = 'url api app role label mode root prefix';
 export const commands: Record<string, string> = {
+  setup: 'agent check dry-run',
   'env add': '!env !url api app role label mode root prefix',
   'env update': '!env ' + envFlags,
   'env remove': '!env',
@@ -47,8 +48,11 @@ export const commands: Record<string, string> = {
   'export configure': '!env !page !block !fields title',
   'page restore': '!env !page !backup',
 };
-export const isWrite = (cmd: string) => !cmd.startsWith('env ') && !/( inspect| verify| list)$/.test(cmd);
-const bool = new Set('dry-run json help public token-stdin allow-http force standard show-time'.split(' '));
+export const isWrite = (cmd: string) =>
+  cmd !== 'setup' && !cmd.startsWith('env ') && !/( inspect| verify| list)$/.test(cmd);
+const bool = new Set(
+  'check dry-run json help public token-stdin allow-http force standard show-time'.split(' '),
+);
 export function usage(only = '') {
   const lines = Object.entries(commands)
     .filter(([cmd]) => cmd.startsWith(only))
@@ -67,8 +71,17 @@ export function usage(only = '') {
           })
           .join(' '),
     );
+  if (only === 'setup')
+    return [
+      ...lines,
+      '仅安装到当前用户。--agent 可选 codex、claude、both 或 cli（只装命令）。Claude Code 会话默认 claude，其余默认 codex。',
+      '手动调用 Codex 的 $orchisky-builder 或 Claude Code 的 /orchisky-builder。安装后重新打开会话。',
+      '--dry-run 预览安装路径，--check 只核对已安装的版本和文件。两者不可同时使用。支持 --json。',
+      '无需登录。不会修改业务项目、环境配置或系统 PATH。若 onPath 为 false，请使用返回的绝对路径。',
+    ].join('\n');
   return [
     'Orchisky · NocoBase 1.7 定制版',
+    'setup --help 查看当前用户安装方式。全局 Skill 仅手动调用。--version 查看版本。',
     '支持 --json。云端变更可用 --dry-run 预览，写入需明确 --env。可用 --expect <before> 检查起始指纹。',
     '同一环境优先沿用同一别名。仅调整 --root、--prefix、--mode 会保留登录，操作范围仍独立校验。',
     'env login 先验证已有登录。主动换账号可用 --force。凭据仅通过本机交互、管道或对应环境变量输入。',
@@ -128,6 +141,7 @@ export function parse(argv: string[]) {
     ensure(o[token.name].trim(), '参数不能为空');
   }
   for (const k of spec) if (k.startsWith('!')) ensure(o[k.slice(1)], '需要 --' + k.slice(1));
+  if (cmd === 'setup') ensure(!(o.check && o['dry-run']), '--check 和 --dry-run 不能同时使用');
   if (cmd === 'form layout') ensure(o.columns || o.standard, '需要 --columns 或 --standard');
   if (cmd === 'sample ensure' && !o['dry-run'])
     ensure(o.file && o.expect, '请先用 --file 和 --dry-run 预览测试数据，再传 --expect <before>');

@@ -5,7 +5,13 @@ description: 用独立 orchisky CLI 管理多个 NocoBase 1.7 定制实例，按
 
 # 执行方式
 
-按任务查阅随包的 [逐项操作手册](../../docs/操作手册.md)。在源码目录用 `.\orchisky.cmd`，已安装命令可用 `orchisky`。找不到 dist 时在源码目录执行 `npm.cmd ci` 和 `npm.cmd run build`。用 `--help` 核实当前命令。使用 `--json` 获取结构化结果并检查退出码、`result.status` 和 `result.valid`。
+全局安装仅在用户手动调用时使用。本技能随附[逐项操作手册](../../docs/操作手册.md)，按任务查阅。用 `--help` 核实命令，使用 `--json` 获取结构化结果并检查退出码、`result.status` 和 `result.valid`。
+
+<!-- orchisky-command -->
+在 CLI 源码目录用 `.\orchisky.cmd` 或 `node dist/cli.js`，在其他项目使用已安装的 `orchisky`。仅安装或更新时在下载目录执行 `npm run setup`。不要在业务项目里安装依赖或写入规则文件。
+<!-- /orchisky-command -->
+
+仅查询用法、版本或本机安装状态时，用 `--help`、`--version` 或 [`setup --check`](../../docs/操作手册.md#00-当前用户安装)，按实际 Agent 指定 `--agent`。这些任务不需要登录、远程环境检查或业务操作。
 
 ## 所有任务的表结构规则
 

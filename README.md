@@ -2,9 +2,46 @@
 
 用命令行或 Agent 搭建 **NocoBase 1.7 定制版**的页面。给定一份 JSON 蓝图，`orchisky` 会读取目标实例的元数据，生成高性能表格、筛选、表单和操作按钮。也可以只改一列、一个筛选项或一个按钮。
 
-[快速开始](#快速开始) · [逐项操作手册](docs/操作手册.md) · [Agent Skill](skills/orchisky-builder/SKILL.md) · [示例蓝图](examples/page.json) · [验收记录](docs/验收记录.md)
+[快速开始](#快速开始) · [安装与验收](#安装与验收) · [逐项操作手册](docs/操作手册.md) · [Agent Skill](skills/orchisky-builder/SKILL.md) · [示例蓝图](examples/page.json)
+
+## 快速开始
+
+把下面整段发给**能操作你本机终端的 Agent**。它负责下载、安装和跨目录验收。同事无需预先拉代码，也不用提供登录信息。
+
+```text
+https://github.com/Mai-Mu/nocobase-pro-cli
+
+请把这个仓库的 main 分支克隆到当前项目以外的新临时目录，按 README 的「安装与验收」为当前用户安装或更新 Orchisky。按你自己的类型选择安装项，全局 Skill 仅限手动调用。不要改业务项目、登录客户系统或索要 Token。装好后换到仓库外运行版本检查和 setup --check，告诉我版本、检查结果和以后怎么调用。
+```
+
+安装成功后打开一个新会话，在任意项目中手动输入。例如先让 Agent 做一次本地检查。
+
+| 使用的工具 | 把这句话发给 Agent |
+| --- | --- |
+| Codex | `$orchisky-builder 只检查本机安装，列出支持的页面操作，不连接服务器。` |
+| Claude Code | `/orchisky-builder 只检查本机安装，列出支持的页面操作，不连接服务器。` |
+| 其他终端 Agent | `请用已安装的 Orchisky CLI 查看 --help，只说明页面操作。` 若找不到命令，附上安装时返回的 `entry` 路径 |
+
+**首次使用客户环境时再登录。** 先告诉 Agent 目标环境和实例根地址，核对已有别名。需要登录时在本机终端操作。同一环境、同一账号已有有效登录时直接复用。旧版多个别名可按[登录复用说明](docs/操作手册.md#复用同一账号的登录)处理。
 
 > 本项目独立维护，适配基线为 NocoBase 1.7.20 定制版。高性能表格依赖目标实例上的 `@orchisky/plugin-high-performance-table`，整页搭建还需 `@orchisky/plugin-block-table`。此仓库不包含服务端插件。原版 NocoBase 或不同版本的插件可能需要单独适配。
+
+## 安装与验收
+
+1. 检查 Git、Node.js 22.14 或更高版本以及 npm。用新的临时目录克隆本仓库的 `main`，进入下载目录。不要在业务项目内执行安装。
+2. 根据下表**只运行一条**安装命令。Windows PowerShell 可将 `npm` 换成 `npm.cmd`。安装器在临时目录按锁文件安装构建依赖、编译并安装到当前用户目录，完成后清理构建目录。
+
+| 当前 Agent | 在下载目录执行 |
+| --- | --- |
+| Codex | `npm run setup -- --agent codex` |
+| Claude Code | `npm run setup -- --agent claude` |
+| 明确需要两者 | `npm run setup -- --agent both` |
+| 其他 Agent 或只用命令行 | `npm run setup -- --agent cli` |
+
+3. 查看安装结果的 `entry` 和 `agent`。切换到仓库外，执行 `orchisky --version` 和 `orchisky setup --agent codex --check --json`，把 `codex` 换成第 2 步的选项。若 `onPath` 为 `false`，将两条命令开头的 `orchisky` 替换为 `node "返回的 entry 绝对路径"`。需确认版本与仓库一致、退出码为 0、`status` 为 `verified`。
+4. 告知用户版本、验收结果及手动调用方式。仅安装 CLI 时也提供 `entry` 和 `manual`。可清理本次新建的临时下载目录。不要自动登录或修改已有客户配置。
+
+安装器不改系统 PATH 或项目文件。全局 Skill 直接使用已安装的绝对路径，并自带手册和示例。可用同一段提示词更新，遇到手改文件会停止并显示位置。详见[安装目录与故障处理](docs/操作手册.md#00-当前用户安装)。
 
 ## 能做什么
 
@@ -29,7 +66,7 @@
 
 新建或修改页面配置时，CLI 会在页底的隐藏 Markdown 区块中追加日期和一句修改说明。可用 `--note` 指定说明，打开「界面配置」查看记录。详见[页面修改记录](docs/操作手册.md#页面修改记录)。
 
-## 快速开始
+## 从源码运行和连接测试环境
 
 准备 Node.js 22.14 或更高版本及 npm。CLI 在本机通过 HTTP API 访问已部署的实例。普通构建和测试不需要平台源码或数据库。
 
@@ -97,15 +134,15 @@ node dist/cli.js env link --env lab-test --aliases lab-pages,lab-lists --dry-run
 
 ## 交给 Agent
 
-在项目中打开 [AGENTS.md](AGENTS.md) 指向的 [orchisky-builder](skills/orchisky-builder/SKILL.md)，可以直接描述需求。
+在其他项目中先手动输入 `$orchisky-builder` 或 `/orchisky-builder`，再跟上需求。开发本仓库时，[AGENTS.md](AGENTS.md) 指向随仓库维护的 [orchisky-builder](skills/orchisky-builder/SKILL.md)。
 
-> 使用 orchisky-builder，在 lab-test 按 examples/page.json 预览物料列表。列出可用字段、缺失按钮和将要修改的页面。
+> 在 lab-test 按随附的 examples/page.json 预览物料列表。列出可用字段、缺失按钮和将要修改的页面。
 
 > 只在指定列表的表内筛选里增加品牌，保留其他列和手工配置。完成后给出回读结果和恢复编号。
 
 > 在已有空页里按蓝图搭建列表，保留原链接。点击编码查看当前记录，明细用子表格 V2。完成后检查页底修改记录。
 
-[操作手册](docs/操作手册.md#按任务查找命令) 按功能列出 43 条命令及对应的自然语言示例。项目级 Skill 的入口是 [SKILL.md](skills/orchisky-builder/SKILL.md)，其中引用的操作手册和示例随项目一起提供。使用时请保留仓库目录结构。
+[操作手册](docs/操作手册.md#按任务查找命令) 按功能列出 44 条命令及对应的自然语言示例。若手动复制源码，请保留仓库目录结构。全局安装不依赖下载目录。
 
 在已获准的测试沙箱搭建带详情或二级弹窗的表格后，Agent 会按固定范围查空，仅缺数据时用 [sample ensure](docs/操作手册.md#空列表的详情验收) 补一条可识别的样例，打开弹窗核对。已有数据时不重复插入。
 
@@ -126,6 +163,7 @@ npm pack
 
 | 路径 | 内容 |
 | --- | --- |
+| [scripts/setup.mjs](scripts/setup.mjs) · [src/setup.ts](src/setup.ts) | 一键构建、当前用户安装、手动调用规则和跨目录自检 |
 | [src/](src/) | CLI 入口、环境与 API 客户端、蓝图编译、区块配置和增量编辑 |
 | [src/pages/](src/pages/) | 菜单、空页填充、只读页、[固定范围与排序](src/pages/query.ts)、详情、修改记录和页面核对 |
 | [src/sample.ts](src/sample.ts) | 检查弹窗和固定范围，预览、写入并回读一条测试样例 |

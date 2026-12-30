@@ -1,6 +1,6 @@
 {
   "name": "nocobase-pro-cli",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "通过 API 管理定制版 NocoBase 1.7 的多环境页面、表格与表单",
   "repository": {
     "type": "git",
@@ -13,6 +13,7 @@
   },
   "files": [
     "dist",
+    "scripts/setup.mjs",
     "skills",
     "docs",
     "examples",
@@ -24,10 +25,11 @@
     "node": ">=22.14.0"
   },
   "scripts": {
+    "setup": "node scripts/setup.mjs",
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && node --test test/*.test.mjs",
     "prepack": "npm run build",
-    "format": "prettier --write src test"
+    "format": "prettier --write src test scripts"
   },
   "devDependencies": {
     "@types/node": "24.12.2",
