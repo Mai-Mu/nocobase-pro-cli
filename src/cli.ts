@@ -2,7 +2,7 @@
 import { describe, getProfile, manage, stored, type Opt } from './config.js';
 import { parse, isWrite } from './args.js';
 import { Api, ApiError } from './http.js';
-import { login } from './login.js';
+import { link, login } from './login.js';
 import { run } from './operations.js';
 
 async function main() {
@@ -12,6 +12,10 @@ async function main() {
     return;
   }
   const print = (value: unknown) => console.log(JSON.stringify(value, null, o.json ? 0 : 2));
+  if (cmd === 'env link') {
+    print(await link(o));
+    return;
+  }
   if (cmd.startsWith('env ') && !['env login', 'env check'].includes(cmd)) {
     print(manage(cmd, o));
     return;

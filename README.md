@@ -10,7 +10,7 @@
 
 | 任务 | 常用命令 |
 | --- | --- |
-| 管理多个实例，核对版本、角色和插件 | `env add` · `env login` · `env check` |
+| 管理多个实例，同一账号复用登录 | `env add` · `env login` · `env check` · [`env link`](docs/操作手册.md#复用同一账号的登录) |
 | 查看表字段、页面和区块标识 | `collection inspect` · `page list` · `page inspect` |
 | 建菜单分组、移动页面并保留链接 | `group create` · `page move` |
 | 只读列表、编码详情和导出 | `page build` · [只读蓝图](examples/readonly.json) |
@@ -69,7 +69,7 @@ node dist/cli.js collection inspect --env lab-test --name t_ai_test_material
 node dist/cli.js env update --env lab-test --mode sandbox --root 101 --prefix t_ai_test_
 ```
 
-范围变更后重新登录或重新核对注入的凭据。使用[整页蓝图](examples/page.json)预览，或者用[缺项样例](examples/partial-page.json)查看字段、按钮缺失时的处理。
+同一实例和账号优先共用一个环境别名。仅调整菜单、表名前缀、读写模式或名称会保留登录。确认新范围后用[整页蓝图](examples/page.json)预览，或者用[缺项样例](examples/partial-page.json)查看字段、按钮缺失时的处理。
 
 ```sh
 node dist/cli.js page build --env lab-test --parent 101 --file examples/page.json --dry-run --json
@@ -83,6 +83,18 @@ node dist/cli.js page verify --env lab-test --page PAGE_UID --file examples/page
 
 `verified` 表示配置已写入并回读，`valid` 表示通过对应的配置检查。业务角色权限、浏览器渲染和实际导出文件仍需分别验证。
 
+### 3. 已经有多个别名时复用登录
+
+只用一个别名时无需迁移。Windows 旧版加密登录可直接使用。执行 `env login` 时会先核验现有登录，有效就直接返回。服务器令牌失效后才需要重新登录。
+
+如果同一实例的同一账号已经拆成多个操作范围，例如 `lab-test`、`lab-pages`、`lab-lists`，可以保留别名和各自的写入限制，只维护 `lab-test` 的登录。
+
+```sh
+node dist/cli.js env link --env lab-test --aliases lab-pages,lab-lists --dry-run
+```
+
+核对账号和将被替换的本机登录后，去掉 `--dry-run` 完成一次关联。不同账号保持独立。详见[复用同一账号的登录](docs/操作手册.md#复用同一账号的登录)。
+
 ## 交给 Agent
 
 在项目中打开 [AGENTS.md](AGENTS.md) 指向的 [orchisky-builder](skills/orchisky-builder/SKILL.md)，可以直接描述需求。
@@ -93,7 +105,7 @@ node dist/cli.js page verify --env lab-test --page PAGE_UID --file examples/page
 
 > 在已有空页里按蓝图搭建列表，保留原链接。点击编码查看当前记录，明细用子表格 V2。完成后检查页底修改记录。
 
-[操作手册](docs/操作手册.md#按任务查找命令) 按功能列出 42 条命令及对应的自然语言示例。项目级 Skill 的入口是 [SKILL.md](skills/orchisky-builder/SKILL.md)，其中引用的操作手册和示例随项目一起提供。使用时请保留仓库目录结构。
+[操作手册](docs/操作手册.md#按任务查找命令) 按功能列出 43 条命令及对应的自然语言示例。项目级 Skill 的入口是 [SKILL.md](skills/orchisky-builder/SKILL.md)，其中引用的操作手册和示例随项目一起提供。使用时请保留仓库目录结构。
 
 在已获准的测试沙箱搭建带详情或二级弹窗的表格后，Agent 会按固定范围查空，仅缺数据时用 [sample ensure](docs/操作手册.md#空列表的详情验收) 补一条可识别的样例，打开弹窗核对。已有数据时不重复插入。
 

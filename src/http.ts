@@ -1,4 +1,4 @@
-import { type Profile, type Obj, type Opt, ensure, unchanged, ident } from './config.js';
+import { type Profile, type Obj, type Opt, ensure, unchanged, ident, loginVariable } from './config.js';
 import { ensureSample } from './sample.js';
 
 export class ApiError extends Error {
@@ -94,7 +94,15 @@ export class Api {
         action,
         (
           {
-            401: '凭据无效或已过期，请重新登录',
+            401:
+              action === 'auth:signIn'
+                ? '登录未通过，请核对账号和密码'
+                : process.env[loginVariable(p)]
+                  ? '临时凭据无效或已过期，请更新或清除 ' +
+                    loginVariable(p) +
+                    ' 后再运行 orchisky env check --env ' +
+                    (p.authFrom || p.alias)
+                  : '凭据无效或已过期，请运行 orchisky env login --env ' + (p.authFrom || p.alias),
             403: '角色没有所需权限',
             404: '目标不存在或未启用对应插件',
             409: '对象冲突，请先回读',
@@ -113,6 +121,8 @@ export class Api {
   async identity() {
     const user = await this.request('auth:check');
     ensure(user?.id != null, '无法识别当前用户');
+    if (this.target.authFrom)
+      ensure(String(user.id) === this.target.authUserId, '登录来源的账号已变更，请核对原账号，已停止操作');
     const roles = Array.isArray(user.roles) ? user.roles.map((x: Obj) => x.name).filter(Boolean) : [];
     if (this.target.role && roles.length)
       ensure(roles.includes(this.target.role) || this.target.role === '__union__', '当前用户没有指定角色');

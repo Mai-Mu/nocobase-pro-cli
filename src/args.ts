@@ -9,7 +9,8 @@ export const commands: Record<string, string> = {
   'env use': '!env',
   'env show': 'env',
   'env list': '',
-  'env login': '!env token-stdin allow-http',
+  'env login': '!env token-stdin allow-http force',
+  'env link': '!env !aliases dry-run',
   'env logout': '!env',
   'env check': 'env public',
   'collection inspect': 'env !name',
@@ -47,7 +48,7 @@ export const commands: Record<string, string> = {
   'page restore': '!env !page !backup',
 };
 export const isWrite = (cmd: string) => !cmd.startsWith('env ') && !/( inspect| verify| list)$/.test(cmd);
-const bool = new Set('dry-run json help public token-stdin allow-http standard show-time'.split(' '));
+const bool = new Set('dry-run json help public token-stdin allow-http force standard show-time'.split(' '));
 export function usage(only = '') {
   const lines = Object.entries(commands)
     .filter(([cmd]) => cmd.startsWith(only))
@@ -69,7 +70,9 @@ export function usage(only = '') {
   return [
     'Orchisky · NocoBase 1.7 定制版',
     '支持 --json。云端变更可用 --dry-run 预览，写入需明确 --env。可用 --expect <before> 检查起始指纹。',
-    '登录凭据仅通过本机交互或管道输入。',
+    '同一环境优先沿用同一别名。仅调整 --root、--prefix、--mode 会保留登录，操作范围仍独立校验。',
+    'env login 先验证已有登录。主动换账号可用 --force。凭据仅通过本机交互、管道或对应环境变量输入。',
+    'env link --env dev --aliases pages,lists --dry-run 核对同一实例、角色和账号，去掉 --dry-run 关联登录。',
     '仅当用户明确要求建表或改字段才可提交。建表传 --confirm-schema 表名，增改字段传 --confirm-schema 表名.字段名。预览不写入。',
     '蓝图仅使用已有字段，缺项见 missing。默认使用表格内筛选，独立查询区需显式指定 form。',
     '新高性能表格自动启用筛选、方案筛选、列设置、字段排序、刷新。',
