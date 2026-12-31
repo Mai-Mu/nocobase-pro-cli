@@ -246,7 +246,19 @@ export function getProfile(o: Opt, write = false, s = load()) {
   if (write) ensure(p.mode === 'sandbox', '只读环境禁止写入');
   return Object.freeze({ ...p, authRev: p.authFrom ? source(p, s).rev : undefined });
 }
+// 已有父分组的限制不能被命令行放宽。未设默认分组时，只绑定这次明确给出的直接父菜单。
+const onePageProfiles = new WeakMap<Profile, Profile>();
+export function pageProfile(p: Profile, root?: string) {
+  if (root === undefined) return p;
+  ensure(/^[1-9]\d*$/.test(root) && Number.isSafeInteger(Number(root)), '--root 需要有效父菜单 ID');
+  ensure(!p.root || p.root === root, '--root 与环境允许的父菜单不同');
+  if (p.root) return p;
+  const scoped = Object.freeze({ ...p, root });
+  onePageProfiles.set(scoped, p);
+  return scoped;
+}
 export function unchanged(p: Profile, s = load()) {
+  p = onePageProfiles.get(p) ?? p;
   const match = s.profiles[p.alias];
   ensure(
     match &&

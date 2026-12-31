@@ -1,0 +1,32 @@
+{
+  "view": "popups",
+  "key": "order-history",
+  "collection": "t_ai_test_order",
+  "minimumWidth": 320,
+  "rowActions": [
+    {
+      "title": "明细履历",
+      "table": "history",
+      "via": "assocOrder"
+    }
+  ],
+  "tables": {
+    "history": {
+      "title": "采购明细履历",
+      "collection": "t_ai_test_order_line",
+      "columns": [
+        { "path": "title", "title": "品名", "width": 175 },
+        { "path": "assocOrder.code", "title": "单号", "width": 140 },
+        { "path": "assocMaterial.name", "title": "物料名称", "width": 200 }
+      ],
+      "filters": [{ "path": "title", "title": "品名" }],
+      "sort": ["-id"],
+      "dataScope": [{ "path": "title", "notEmpty": true }],
+      "detailsLink": "title",
+      "form": { "rows": [["title", "assocOrder"], ["assocMaterial"]] },
+      "create": false,
+      "edit": false,
+      "exportTitle": "导出"
+    }
+  }
+}

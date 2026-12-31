@@ -1,0 +1,161 @@
+{
+  "name": "t_ai_test_order_line",
+  "title": "采购明细",
+  "template": "general",
+  "autoGenId": false,
+  "titleField": "title",
+  "timestamps": true,
+  "createdBy": true,
+  "updatedBy": true,
+  "filterTargetKey": "id",
+  "fields": [
+    {
+      "name": "id",
+      "type": "bigInt",
+      "interface": "integer",
+      "uiSchema": {
+        "title": "ID",
+        "x-component": "InputNumber",
+        "type": "number",
+        "x-read-pretty": true
+      },
+      "autoIncrement": true,
+      "primaryKey": true,
+      "allowNull": false
+    },
+    {
+      "name": "orderId",
+      "type": "bigInt",
+      "interface": "integer",
+      "uiSchema": {
+        "title": "orderId",
+        "x-component": "InputNumber",
+        "type": "number",
+        "x-read-pretty": true
+      }
+    },
+    {
+      "name": "title",
+      "type": "string",
+      "interface": "input",
+      "uiSchema": {
+        "title": "品名",
+        "x-component": "Input",
+        "type": "string",
+        "x-component-props": {}
+      }
+    },
+    {
+      "name": "assocOrder",
+      "type": "belongsTo",
+      "interface": "m2o",
+      "uiSchema": {
+        "title": "采购单",
+        "x-component": "AssociationField",
+        "type": "object",
+        "x-component-props": {
+          "multiple": false,
+          "fieldNames": {
+            "label": "code",
+            "value": "id"
+          }
+        }
+      },
+      "target": "t_ai_test_order",
+      "foreignKey": "orderId",
+      "targetKey": "id",
+      "constraints": false
+    },
+    {
+      "name": "assocMaterial",
+      "type": "belongsTo",
+      "interface": "m2o",
+      "uiSchema": {
+        "title": "物料",
+        "x-component": "AssociationField",
+        "type": "object",
+        "x-component-props": {
+          "multiple": false,
+          "fieldNames": {
+            "label": "name",
+            "value": "id"
+          }
+        }
+      },
+      "target": "t_ai_test_material",
+      "foreignKey": "materialId",
+      "targetKey": "id",
+      "constraints": false
+    },
+    {
+      "name": "createdAt",
+      "type": "date",
+      "interface": "createdAt",
+      "uiSchema": {
+        "title": "创建时间",
+        "x-component": "DatePicker",
+        "type": "datetime",
+        "x-read-pretty": true,
+        "x-component-props": {}
+      },
+      "field": "createdAt"
+    },
+    {
+      "name": "createdBy",
+      "type": "belongsTo",
+      "interface": "createdBy",
+      "uiSchema": {
+        "title": "创建人",
+        "x-component": "AssociationField",
+        "type": "object",
+        "x-read-pretty": true,
+        "x-component-props": {
+          "multiple": false,
+          "fieldNames": {
+            "label": "nickname",
+            "value": "id"
+          }
+        }
+      },
+      "target": "users",
+      "foreignKey": "createdById",
+      "targetKey": "id",
+      "constraints": false
+    },
+    {
+      "name": "updatedAt",
+      "type": "date",
+      "interface": "updatedAt",
+      "uiSchema": {
+        "title": "修改时间",
+        "x-component": "DatePicker",
+        "type": "datetime",
+        "x-read-pretty": true,
+        "x-component-props": {}
+      },
+      "field": "updatedAt"
+    },
+    {
+      "name": "updatedBy",
+      "type": "belongsTo",
+      "interface": "updatedBy",
+      "uiSchema": {
+        "title": "修改人",
+        "x-component": "AssociationField",
+        "type": "object",
+        "x-read-pretty": true,
+        "x-component-props": {
+          "multiple": false,
+          "fieldNames": {
+            "label": "nickname",
+            "value": "id"
+          }
+        }
+      },
+      "target": "users",
+      "foreignKey": "updatedById",
+      "targetKey": "id",
+      "constraints": false
+    }
+  ]
+}

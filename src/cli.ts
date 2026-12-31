@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { describe, getProfile, manage, stored, type Opt } from './config.js';
+import { describe, getProfile, manage, stored, pageProfile, type Opt } from './config.js';
 import { parse, isWrite } from './args.js';
 import { Api, ApiError } from './http.js';
 import { link, login } from './login.js';
@@ -36,11 +36,16 @@ async function main() {
     print(await login(p, o));
     return;
   }
-  const api = new Api(p, o.public ? '' : stored(p));
-  const context = { environment: describe(p) };
+  const target = pageProfile(p, o.root);
+  const api = new Api(target, o.public ? '' : stored(p));
+  const context = { environment: describe(target) };
   if (cmd === 'env check') {
     const status = await api.check(!!o.public);
-    const plugins = o.public ? undefined : await api.plugins().catch(() => null);
+    const plugins = o.public
+      ? undefined
+      : o.plugins
+        ? await api.plugins(true)
+        : await api.plugins().catch(() => null);
     print({ ...context, ...status, plugins });
     return;
   }

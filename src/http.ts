@@ -1,5 +1,6 @@
 import { type Profile, type Obj, type Opt, ensure, unchanged, ident, loginVariable } from './config.js';
 import { ensureSample } from './sample.js';
+import { categorize } from './categories.js';
 
 export class ApiError extends Error {
   constructor(
@@ -45,6 +46,34 @@ export class Api {
       return this.#send(ident(name) + ':create', {}, body);
     });
   }
+  // 只允许更改分类名和增减分类关联，不向通用 request 放开 collections:update。
+  categorize(cmd: string, o: Opt) {
+    return categorize(this, cmd, o, async (step) => {
+      const p = this.target;
+      ensure(p.mode === 'sandbox' && p.prefix, '分类变更需要沙箱及表名前缀');
+      unchanged(p);
+      if (step.kind === 'create') return this.#send('collectionCategories:create', {}, { name: step.name });
+      if (step.kind === 'rename') {
+        ensure(/^[1-9]\d*$/.test(step.id), '分类 ID 无效');
+        return this.#send('collectionCategories:update', { filterByTk: step.id }, { name: step.name });
+      }
+      ensure(
+        step.kind === 'assign' &&
+          step.tables.length &&
+          step.tables.every((name) => ident(name).startsWith(p.prefix!)),
+        '分类关联超出前缀范围',
+      );
+      ensure(
+        step.ids.every((v) => /^[1-9]\d*$/.test(v) && Number.isSafeInteger(Number(v))),
+        '分类 ID 无效',
+      );
+      return this.#send(
+        'collections:update',
+        { filterByTk: step.tables, whitelist: ['category'] },
+        { category: step.ids.map(Number) },
+      );
+    });
+  }
   async #send(action: string, params: Obj, body?: unknown): Promise<any> {
     const p = this.target;
     const modifying = body !== undefined && action !== 'auth:signIn';
@@ -78,7 +107,7 @@ export class Api {
         method: body === undefined ? 'GET' : 'POST',
         redirect: 'error',
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(20000),
+        signal: AbortSignal.timeout(action.startsWith('uiSchemas:insert') ? 120000 : 20000),
       });
       b = await r.json().catch(() => null);
     } catch {
@@ -155,13 +184,18 @@ export class Api {
     ensure(schema?.['x-uid'] === uid, '未找到页面配置，可能只创建了路由');
     return schema;
   }
-  async plugins() {
+  async plugins(all = false) {
     const items = await this.request('pm:listEnabled');
     ensure(Array.isArray(items), '插件清单格式异常');
     return items
       .map((x) => x.packageName || x.name)
-      .filter((s: string) =>
-        /high-performance-table|plugin-block-table|action-import|action-export|custom-xlsx/.test(s),
+      .filter(
+        (s: string) =>
+          typeof s === 'string' &&
+          (all ||
+            /high-performance-table|plugin-block-table|action-import|action-export|custom-xlsx|field-sequence|file-manager|data-visualization/.test(
+              s,
+            )),
       );
   }
 }

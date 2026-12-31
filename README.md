@@ -43,22 +43,29 @@ https://github.com/Mai-Mu/nocobase-pro-cli
 
 安装器不改系统 PATH 或项目文件。全局 Skill 直接使用已安装的绝对路径，并自带手册和示例。可用同一段提示词更新，遇到手改文件会停止并显示位置。详见[安装目录与故障处理](docs/操作手册.md#00-当前用户安装)。
 
+**更新源码、运行测试或推送 GitHub 都不会自动更新本机安装。** 升级 CLI 或配套 Skill 后，在新源码目录重新执行上表中对应的安装命令，再到仓库外验收。即使版本号没变，安装器也会比对文件内容并同步有变化的手册、示例和 Skill。
+
 ## 能做什么
 
 | 任务 | 常用命令 |
 | --- | --- |
 | 管理多个实例，同一账号复用登录 | `env add` · `env login` · `env check` · [`env link`](docs/操作手册.md#复用同一账号的登录) |
 | 查看表字段、页面和区块标识 | `collection inspect` · `page list` · `page inspect` |
+| [按菜单盘点列表及 V2 明细](docs/操作手册.md#列出子页面) | `page list --group 采购管理 --with-tables` |
+| [核对定义、建主表和明细并配对关联](docs/操作手册.md#按依赖建表和配对关联) | `collection inspect --definition` · `collection lookup` · `collection create` · `field add` |
+| [盘点表、比对别名](docs/操作手册.md#盘点主数据源与比对表名)和[整理表分类](docs/操作手册.md#整理数据表分类) | `collection list` · `collection categorize` · `collection restore-categories` |
 | 建菜单分组、移动页面并保留链接 | `group create` · `page move` |
 | 只读列表、编码详情和导出 | `page build` · [只读蓝图](examples/readonly.json) |
 | 操作记录、固定数据范围和行内查看 | `page build` · [操作记录蓝图](examples/records/page.json) |
 | 通过蓝图新建页面、填充已有空页或补齐列表 | `page build` · `page fill` · `table configure` |
+| [主从表单、按行打开关联台账、汇总和矩阵](docs/操作手册.md#多表业务页面) | [业务蓝图](examples/workspace.json) · `page fill` · `page verify --file` |
+| 整页检查弹窗数据、按备份核对更新 | `sample inspect` · `page verify --backup` · [受保护的工作区升级](docs/操作手册.md#更新已填充的工作区) |
 | 放置、移动或移除指定区块 | `block add` · `block layout` · `block remove` |
 | 微调列、筛选、抽屉和按钮 | `table columns add` · `table columns update` · `filter add` · `form fields add` · `action add` |
 | 当前记录详情和一对多明细子表 | `details current` · `details subtables` |
 | 配置导入查重及导出字段 | `import configure` · `export configure` |
 | 回读检查和恢复可逆变更 | `page verify` · `page restore` |
-| 在授权测试沙箱验收空表的弹窗 | [`sample ensure`](docs/操作手册.md#空列表的详情验收) |
+| 在授权测试沙箱验收空表的弹窗 | [`page verify --samples` 与 `sample ensure`](docs/操作手册.md#空列表的详情验收) · [自动编号和一行明细](examples/records/linked.json) |
 
 **所有任务默认禁止建表、加字段和修改表字段。** 仅当用户明确要求相应数据库操作时，才可用专用命令传入精确的 `--confirm-schema` 目标。详见[表结构规则](docs/操作手册.md#02-数据表)。
 
@@ -93,6 +100,7 @@ Windows 用户执行 `node dist/cli.js env login --env lab-test`，在终端中�
 
 ```sh
 node dist/cli.js env check --env lab-test
+node dist/cli.js collection list --env lab-test --prefix t_ai_test_ --with-fields --json
 node dist/cli.js collection inspect --env lab-test --name t_ai_test_material
 ```
 
@@ -142,9 +150,9 @@ node dist/cli.js env link --env lab-test --aliases lab-pages,lab-lists --dry-run
 
 > 在已有空页里按蓝图搭建列表，保留原链接。点击编码查看当前记录，明细用子表格 V2。完成后检查页底修改记录。
 
-[操作手册](docs/操作手册.md#按任务查找命令) 按功能列出 44 条命令及对应的自然语言示例。若手动复制源码，请保留仓库目录结构。全局安装不依赖下载目录。
+[操作手册](docs/操作手册.md#按任务查找命令) 按功能列出命令及对应的自然语言示例。若手动复制源码，请保留仓库目录结构。全局安装不依赖下载目录。
 
-在已获准的测试沙箱搭建带详情或二级弹窗的表格后，Agent 会按固定范围查空，仅缺数据时用 [sample ensure](docs/操作手册.md#空列表的详情验收) 补一条可识别的样例，打开弹窗核对。已有数据时不重复插入。
+在已获准的测试沙箱搭建带详情或二级弹窗的表格后，用 `page verify --env lab-test --root 101 --page PAGE_UID --samples` 同时核对配置和各表固定范围。Agent 默认用 [sample ensure](docs/操作手册.md#空列表的详情验收) 为本次搭建的空表补一条可识别的样例，打开弹窗核对。已有数据就复用。自动编号的单据可通过现有测试资料或一行明细定位，缺少合格资料时逐表说明。
 
 ## 数据与恢复
 

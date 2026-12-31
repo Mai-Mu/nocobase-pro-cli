@@ -13,10 +13,20 @@ import {
   walk,
   deco,
   kids,
+  entries,
+  pageReader,
+  revision,
+  one,
+  component,
+  guardParent,
 } from '../tree.js';
 import { pageLog } from './changelog.js';
+import { explainLayout } from './explain.js';
 import { pagePlan } from '../create.js';
 import { preparePage } from '../factory.js';
+import { stableId } from '../template.cjs';
+import { pageBackup } from '../edit.js';
+import { diagnoseChanges } from './compare.js';
 
 function comparison(schema: Obj, name: string) {
   const details = inspect(schema);
@@ -45,6 +55,7 @@ function comparison(schema: Obj, name: string) {
 }
 
 export async function readPage(api: Api, page: { route: Obj; schema: Obj }, cmd: string, o: Opt) {
+  if (o.root || o.backup) guardParent(api.target, page.route.parentId);
   const log = pageLog(page.schema);
   const summary = {
     route: brief(page.route),
@@ -53,7 +64,13 @@ export async function readPage(api: Api, page: { route: Obj; schema: Obj }, cmd:
       ? { uid: uid(log.block), hidden: log.hidden, last: kids(log.grid).at(-1) === log.row }
       : null,
   };
-  if (cmd === 'page inspect') return summary;
+  if (cmd === 'page inspect')
+    return {
+      ...summary,
+      ...(o.structure ? { structure: structure(page.schema) } : {}),
+      ...(o.explain ? explainLayout(page.schema, log?.block) : {}),
+    };
+  api = pageReader(api);
   const checks = await verify(api, page.schema);
   if (summary.changeLog && (!summary.changeLog.hidden || !summary.changeLog.last))
     checks.errors.push('页面修改记录需要隐藏并放在页签底部');
@@ -64,9 +81,50 @@ export async function readPage(api: Api, page: { route: Obj; schema: Obj }, cmd:
   )
     checks.errors.push('页签路由和页面配置不匹配');
   const differences: Obj[] = [];
+  if (o.backup) {
+    const record = pageBackup(api, uid(page.schema), o);
+    if (summary.fingerprint !== record.after)
+      differences.push({
+        key: 'backup',
+        expected: record.after,
+        actual: summary.fingerprint,
+        ...diagnoseChanges(record.steps, page.schema),
+      });
+    return { ...summary, ...checks, differences, valid: !checks.errors.length && !differences.length };
+  }
   if (o.file) {
     const b = readJson(o.file);
     const name = b.collection;
+    if (b.view === 'workspace') {
+      const tab = one(
+        kids(page.schema).filter((n) => component(n) === 'Grid' && (!o.tab || uid(n) === o.tab)),
+        '目标页签',
+      );
+      const key = uid(page.schema) === stableId(b.key, 'page') ? b.key : 'p-' + stableId(uid(tab), b.key);
+      const { plan, missing } = await pagePlan(api, { ...b, key }, page.route.schemaUid);
+      if (!plan) return { ...summary, ...checks, differences, missing, valid: false };
+      const expected = kids(one(kids(plan.schema), '蓝图页签')).map(revision);
+      const actual = kids(tab)
+        .filter((n) => n !== log?.row)
+        .map(revision);
+      if (stable(expected) !== stable(actual))
+        differences.push({
+          key: 'workspace',
+          expected,
+          actual,
+          ...diagnoseChanges(
+            kids(one(kids(plan.schema), '蓝图页签')).map((data) => ({ kind: 'insert', id: uid(data), data })),
+            page.schema,
+          ),
+        });
+      return {
+        ...summary,
+        ...checks,
+        differences,
+        missing,
+        valid: !checks.errors.length && !differences.length,
+      };
+    }
     const { plan, missing } =
       b.view === 'readonly'
         ? await pagePlan(api, b)
@@ -104,4 +162,73 @@ export async function readPage(api: Api, page: { route: Obj; schema: Obj }, cmd:
     };
   }
   return { ...summary, ...checks, differences, valid: !checks.errors.length && !differences.length };
+}
+
+// 只保留搭建时可用的组件和关系设置，不复制 URL、脚本、请求头、Markdown 或固定筛选值。
+export function structure(node: Obj) {
+  const result: Obj[] = [];
+  const variable = (value: unknown) => typeof value === 'string' && /^\{\{\s*\$[\w.]+\s*\}\}$/.test(value);
+  const pick = (obj: Obj, names: string) => {
+    const out: Obj = {};
+    for (const k of names.split(' '))
+      if (Object.hasOwn(obj ?? {}, k)) {
+        const value = obj[k];
+        if (k === 'sourceId' || k === 'filterByTk') {
+          out[k] = variable(value) ? value : '…';
+          continue;
+        }
+        if (
+          typeof value === 'string' &&
+          !variable(value) &&
+          (/\{\{|:\/\//.test(value) || ['x-disabled', 'disabled', 'required'].includes(k))
+        )
+          continue;
+        if (
+          typeof value === 'boolean' ||
+          typeof value === 'number' ||
+          (typeof value === 'string' && value.length < 180 && !/[<>\r\n]/.test(value))
+        )
+          out[k] = value;
+      }
+    return out;
+  };
+  function visit(n: Obj, key: string, parent?: string) {
+    const dp = n['x-decorator-props'],
+      cp = n['x-component-props'];
+    const props = (v: Obj): any => {
+      if (!v || typeof v !== 'object') return undefined;
+      const selected = pick(
+        v,
+        'collection dataSource dataSourceKey resource association sourceId action readPretty showTitle mode size drawerWidth openMode openSize enableLink component useProps layout labelWidth labelAlign labelWrap colon fieldName titleField labelField valueField width fixed disabled allowAddNew allowSelect multiple allowCreate addNew allowAdd allowDelete allowEdit showIndex pageSize pagination align type danger icon linkageRulesMode',
+      );
+      if (v.fieldNames) selected.fieldNames = pick(v.fieldNames, 'label value');
+      if (v.params) {
+        selected.params = pick(v.params, 'pageSize filterByTk');
+        const scope = (item: any): any =>
+          Array.isArray(item)
+            ? item.map(scope)
+            : item && typeof item === 'object'
+              ? Object.fromEntries(Object.entries(item).map(([k, child]) => [k, scope(child)]))
+              : variable(item)
+                ? item
+                : '…';
+        if (v.params.filter) selected.params.filter = scope(v.params.filter);
+      }
+      return Object.keys(selected).length ? selected : undefined;
+    };
+    result.push({
+      key,
+      parent,
+      ...pick(
+        n,
+        'x-uid type title x-component x-decorator x-settings x-initializer x-use-component-props x-use-decorator-props x-collection-field x-read-pretty x-disabled x-action x-action-column x-acl-action x-async x-app-version x-pattern x-display x-toolbar x-use-props x-designer required',
+      ),
+      'x-decorator-props': props(dp),
+      'x-component-props': props(cp),
+      ...(variable(n.default) ? { default: n.default } : {}),
+    });
+    for (const [name, c] of entries(n)) visit(c, name, uid(n));
+  }
+  visit(node, '');
+  return result;
 }

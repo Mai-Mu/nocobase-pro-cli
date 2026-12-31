@@ -1,0 +1,22 @@
+{
+  "name": "assocItems",
+  "type": "hasMany",
+  "interface": "o2m",
+  "uiSchema": {
+    "title": "采购明细",
+    "x-component": "AssociationField",
+    "x-component-props": {
+      "multiple": true,
+      "fieldNames": {
+        "label": "title",
+        "value": "id"
+      }
+    }
+  },
+  "target": "t_ai_test_order_line",
+  "foreignKey": "orderId",
+  "targetKey": "id",
+  "constraints": false,
+  "sourceKey": "id",
+  "reverseOf": "assocOrder"
+}

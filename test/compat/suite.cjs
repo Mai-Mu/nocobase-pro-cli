@@ -1,9 +1,73 @@
 const assert = require('node:assert/strict');
-module.exports = async ({ cli, agent, cliRoot, parentId }) => {
+module.exports = async ({ cli, agent, cliRoot, parentId, work, app }) => {
   await cli('collection create --file examples/material.json --confirm-schema t_ai_test_material');
   const r = await cli('collection create --file examples/material.json --confirm-schema t_ai_test_material');
   assert.equal(r.status, 'unchanged');
   const name = 't_ai_test_material';
+  await require('./schema.cjs')({ cli, app });
+  await require('./workspace.cjs')({ cli, app, cliRoot, agent, parentId, work });
+  await require('./linked-sample.cjs')({ cli, app, cliRoot, work, parentId });
+  // 在隔离的 1.7 主数据源验证分类关联，以表名而非内部 key 定位。
+  const file = require('node:path').join(work, 'categories.json');
+  const peer = 't_ai_test_batch';
+  const untouched = 't_ai_test_unchanged';
+  for (const table of [peer, untouched]) {
+    // 兼容基座独有的 SQLite 样例，业务实例不运行此测试。
+    await app.db.getRepository('collections').create({
+      values: {
+        name: table,
+        title: table,
+        fields: [{ name: 'id', type: 'bigInt', primaryKey: true, autoIncrement: true }],
+      },
+      context: { action: { params: {} } },
+    });
+  }
+  const setPlan = (groups) => require('node:fs').writeFileSync(file, JSON.stringify({ groups }));
+  const list = () => cli('collection list --with-fields');
+  const snapshot = await list();
+  const original = snapshot.collections.find((t) => t.name === name);
+  assert.ok(original.fields.length);
+  const ddl = [];
+  let captured = 0;
+  app.db.sequelize.addHook('afterQuery', 'checkCategoryDDL', (_options, query) => {
+    if (query.sql) captured++;
+    if (/^\s*(ALTER |DROP |CREATE )/i.test(query.sql || '')) ddl.push(query.sql.slice(0, 110));
+  });
+  setPlan([
+    { name: '临时分类', collections: [name, peer] },
+    { name: '第二分类', collections: [untouched] },
+  ]);
+  const preview = await cli('collection categorize --dry-run', '--file', file);
+  assert.equal(preview.status, 'preview');
+  const grouped = await cli('collection categorize --expect ' + preview.before, '--file', file);
+  assert.equal(grouped.status, 'verified');
+  assert.equal((await cli('collection categorize --dry-run', '--file', file)).status, 'unchanged');
+  const first = await list();
+  assert.equal(first.categories.find((c) => c.name === '临时分类').total, 2);
+  const categoryId = first.categories.find((c) => c.name === '临时分类').id;
+  setPlan([
+    { name: '物料分类', from: { id: categoryId, name: '临时分类' }, collections: [name] },
+    { name: '第二分类', collections: [peer] },
+  ]);
+  const proposed = await cli('collection categorize --dry-run', '--file', file);
+  const renamed = await cli('collection categorize --expect ' + proposed.before, '--file', file);
+  assert.equal(renamed.status, 'verified');
+  const now = await list();
+  assert.deepEqual(now.collections.find((t) => t.name === name).categories, ['物料分类']);
+  assert.deepEqual(now.collections.find((t) => t.name === peer).categories, ['第二分类']);
+  assert.deepEqual(
+    now.collections.find((t) => t.name === untouched),
+    first.collections.find((t) => t.name === untouched),
+  );
+  for (const backup of [renamed.backup, grouped.backup]) {
+    const restore = 'collection restore-categories --backup ' + backup;
+    const rev = await cli(restore + ' --dry-run');
+    assert.equal((await cli(restore + ' --expect ' + rev.before)).status, 'verified');
+  }
+  assert.deepEqual((await list()).collections, snapshot.collections);
+  app.db.sequelize.removeHook('afterQuery', 'checkCategoryDDL');
+  assert.ok(captured > 0, '未捕获测试库 SQL');
+  assert.deepEqual(ddl, []);
   await cli(
     'field add --collection ' +
       name +

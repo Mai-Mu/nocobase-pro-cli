@@ -74,6 +74,8 @@ const { mockServer } = fromWorkspace('@nocobase/test');
 const plugins = [
   'error-handler',
   'field-sort',
+  'field-sequence',
+  'file-manager',
   'users',
   'auth',
   'acl',
@@ -96,6 +98,7 @@ const checkDb = (app) => {
   assert.equal(app.db.options.storage, ':memory:');
 };
 async function main() {
+  await require('./formily.cjs')(fromWorkspace);
   const app = mockServer({
     acl: true,
     registerActions: true,

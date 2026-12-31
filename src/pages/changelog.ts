@@ -15,6 +15,7 @@ const summaries: Record<string, string> = {
   'table columns add': '添加表格列',
   'table columns update': '调整表格列',
   'table configure': '调整表格配置',
+  'table popups': '追加行级只读关联弹窗',
   'details subtables': '调整详情子表格',
   'details current': '完善当前记录详情',
   'form fields add': '添加表单字段',

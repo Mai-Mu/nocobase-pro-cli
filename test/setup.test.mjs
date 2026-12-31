@@ -156,6 +156,12 @@ test('setup 跨目录安装双端手动 Skill，手册与蓝图自包含，重�
     assert.ok(body.includes(invoke) && body.includes(result.entry));
     assert.ok(!body.includes('.\\orchisky.cmd'));
     checkLinks(path);
+    for (const example of ['schema/order', 'schema/order-line', 'schema/order-items', 'workspace']) {
+      const file = 'examples/' + example + '.json';
+      const expected = read(new URL('../' + file, import.meta.url));
+      assert.equal(read(join(path, file)), expected);
+      assert.equal(read(resolve(dirname(result.entry), '..', file)), expected);
+    }
     if (name === 'claude') {
       assert.match(body, /^---\r?\ndisable-model-invocation: true\r?\nname: orchisky-builder/);
       assert.ok(!existsSync(join(path, 'agents/openai.yaml')));

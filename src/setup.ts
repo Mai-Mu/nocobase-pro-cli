@@ -25,9 +25,21 @@ function bundle() {
   }
   for (const file of [
     'docs/操作手册.md',
-    ...['field', 'material', 'page', 'partial-page', 'readonly', 'records/page', 'records/sample'].map(
-      (name) => 'examples/' + name + '.json',
-    ),
+    ...[
+      'field',
+      'material',
+      'page',
+      'partial-page',
+      'readonly',
+      'records/page',
+      'records/sample',
+      'records/linked',
+      'schema/order',
+      'schema/order-line',
+      'schema/order-items',
+      'workspace',
+      'popups',
+    ].map((name) => 'examples/' + name + '.json'),
     ...[
       'SKILL.md',
       'agents/openai.yaml',
@@ -57,7 +69,8 @@ function skillFiles(files: Files, entry: string, claude: boolean) {
   }
   let body = files[source + 'SKILL.md']
     .replace(/<!-- orchisky-command -->[\s\S]*?<!-- \/orchisky-command -->/, () => instructions)
-    .replaceAll('../../docs/', 'docs/');
+    .replaceAll('../../docs/', 'docs/')
+    .replaceAll('../../examples/', 'examples/');
   ensure(body.includes(instructions), '缺少 Skill 的命令入口');
   if (claude) {
     ensure(/^---\r?\n/.test(body), 'Claude Code Skill 缺少配置头');

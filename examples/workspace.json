@@ -1,0 +1,163 @@
+{
+  "view": "workspace",
+  "key": "order-workspace",
+  "title": "采购登记",
+  "collection": "t_ai_test_order",
+  "main": "orders",
+  "tables": {
+    "orders": {
+      "title": "采购单",
+      "collection": "t_ai_test_order",
+      "columns": [
+        {
+          "path": "code",
+          "title": "单号",
+          "width": 160
+        },
+        {
+          "path": "date",
+          "title": "采购日期",
+          "width": 140
+        },
+        {
+          "path": "occurredAt",
+          "title": "登记时间",
+          "width": 190,
+          "showTime": true
+        },
+        {
+          "path": "assocItems",
+          "title": "采购内容",
+          "width": 210,
+          "labelField": "title"
+        }
+      ],
+      "filters": [
+        {
+          "path": "code",
+          "title": "单号"
+        },
+        {
+          "path": "date",
+          "title": "采购日期"
+        },
+        {
+          "path": "assocItems.title",
+          "title": "品名"
+        }
+      ],
+      "sort": [
+        "-id"
+      ],
+      "detailsLink": "code",
+      "form": {
+        "rows": [
+          [
+            "code",
+            {
+              "path": "date",
+              "initial": "today",
+              "required": true
+            },
+            "occurredAt"
+          ],
+          [
+            "files"
+          ]
+        ],
+        "lines": [
+          {
+            "path": "assocItems",
+            "columns": [
+              {
+                "path": "title",
+                "width": 210
+              },
+              {
+                "path": "assocMaterial",
+                "width": 180
+              }
+            ]
+          }
+        ]
+      },
+      "exportTitle": "导出",
+      "exportLines": [
+        {
+          "path": "assocItems.title",
+          "title": "品名"
+        },
+        {
+          "path": "assocItems.assocMaterial.name",
+          "title": "物料名称"
+        }
+      ],
+      "toolbar": [
+        {
+          "title": "全部明细",
+          "table": "lines"
+        }
+      ],
+      "rowActions": [
+        {
+          "title": "本单明细",
+          "table": "lines",
+          "via": "assocOrder"
+        }
+      ]
+    },
+    "lines": {
+      "title": "采购明细",
+      "collection": "t_ai_test_order_line",
+      "columns": [
+        {
+          "path": "title",
+          "title": "品名",
+          "width": 175
+        },
+        {
+          "path": "assocOrder.code",
+          "title": "单号",
+          "width": 140
+        },
+        {
+          "path": "assocMaterial.name",
+          "title": "物料名称",
+          "width": 200
+        }
+      ],
+      "filters": [
+        {
+          "path": "title",
+          "title": "品名"
+        },
+        {
+          "path": "assocOrder.code",
+          "title": "单号"
+        }
+      ],
+      "sort": [
+        "-id"
+      ],
+      "detailsLink": "title",
+      "form": {
+        "rows": [
+          [
+            {
+              "path": "assocOrder",
+              "required": true
+            },
+            "assocMaterial"
+          ],
+          [
+            {
+              "path": "title",
+              "required": true
+            }
+          ]
+        ]
+      },
+      "exportTitle": "导出"
+    }
+  }
+}

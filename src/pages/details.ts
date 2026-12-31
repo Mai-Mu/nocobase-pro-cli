@@ -9,12 +9,12 @@ const node = (type: string, props: Obj = {}, children?: Obj): Obj => ({
   ...(children ? { properties: children } : {}),
 });
 
-export function detailHeading() {
+export function detailHeading(title = '明细') {
   const divider = node('Divider', {
     'x-decorator': 'FormItem',
     'x-toolbar': 'FormItemSchemaToolbar',
     'x-settings': 'blockSettings:divider',
-    'x-component-props': { children: '明细' },
+    'x-component-props': { children: title },
   });
   return node('Grid.Row', {}, { col: node('Grid.Col', {}, { divider }) });
 }

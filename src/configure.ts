@@ -319,7 +319,20 @@ export async function configureTable(api: Api, d: Draft, o: Opt, plan: Obj) {
       let path = item.path;
       try {
         const { field: f } = await resolve(path, section === '筛选' && !standalone);
-        if (section === '列表' && f.type === 'hasMany' && f.interface === 'o2m' && item.labelField) {
+        if (section === '列表' && f.type === 'belongsToMany' && f.interface === 'm2m' && item.labelField) {
+          guardModel(api.target, f.target);
+          const target = await api.collection(f.target);
+          const leaf = await resolver(api, target)(ident(item.labelField, '关联标题字段'));
+          if (
+            (f.targetKey || 'id') !== 'id' ||
+            !target.fields.some((v: Obj) => v.name === 'id' && v.primaryKey) ||
+            leaf.field.target ||
+            leaf.field.uiSchema?.['x-display'] === 'hidden' ||
+            ['password', 'token'].includes(leaf.field.interface)
+          )
+            throw new UnsupportedPath('多对多展示需要可见末级字段和 id 主键');
+          multi.set(path, leaf.binding);
+        } else if (section === '列表' && f.type === 'hasMany' && f.interface === 'o2m' && item.labelField) {
           const parts = item.labelField.split('.');
           for (const key of parts) ident(key, '明细标题字段');
           const leaf = await resolve([path, ...parts].join('.'), true);

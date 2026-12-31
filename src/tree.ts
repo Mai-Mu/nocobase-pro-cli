@@ -9,6 +9,16 @@ export const entries = (n: Obj): [string, Obj][] =>
   Object.entries<Obj>(n.properties || {}).sort((a, b) => (a[1]['x-index'] ?? 0) - (b[1]['x-index'] ?? 0));
 export const kids = (n: Obj) => entries(n).map((e) => e[1]);
 export const walk = (n: Obj): Obj[] => [n, ...kids(n).flatMap(walk)];
+// 自定义弹窗和详情页签可以包含不同数据表。新表格的绑定由其自身校验。
+export function tableScope(n: Obj): Obj[] {
+  return [
+    n,
+    ...kids(n)
+      .filter((c) => deco(c) !== 'PerformanceTableProvider')
+      .flatMap(tableScope),
+  ];
+}
+const ownBindings = (n: Obj) => tableScope(n).filter((v) => v['x-collection-field']);
 export function one(list: Obj[], what: string) {
   ensure(list.length === 1, what + (list.length ? ' 匹配多个，请明确目标' : ' 不存在'));
   return list[0];
@@ -98,7 +108,7 @@ export function findAction(block: Obj, key: string) {
 }
 export function formGrid(action: Obj) {
   const form = one(
-    walk(action).filter((c) => deco(c) === 'FormBlockProvider'),
+    tableScope(action).filter((c) => deco(c) === 'FormBlockProvider'),
     '表单区块',
   );
   return child(child(form, 'FormV2'), 'Grid');
@@ -155,6 +165,17 @@ export const summaryField = (f: Obj) => ({
   required: required(f),
   unique: !!f.unique,
   primaryKey: !!f.primaryKey,
+  ...(f.target && {
+    target: f.target,
+    foreignKey: f.foreignKey,
+    sourceKey: f.sourceKey,
+    targetKey: f.targetKey,
+    through: f.through,
+    otherKey: f.otherKey,
+    labelField: f.uiSchema?.['x-component-props']?.fieldNames?.label,
+  }),
+  ...(f.patterns && { patterns: f.patterns }),
+  ...(f.defaultValue !== undefined && { defaultValue: f.defaultValue }),
   options: f.uiSchema?.enum?.map((v: Obj) => ({ value: v.value, label: v.label })),
 });
 export const required = (f: Obj) => !!f.uiSchema?.required || f.allowNull === false;
@@ -184,7 +205,7 @@ export function inspect(schema: Obj) {
     detailSubtables: walk(schema)
       .filter((n) => deco(n) === 'DetailsBlockProvider')
       .flatMap((provider) =>
-        walk(provider)
+        tableScope(provider)
           .filter(
             (n) =>
               component(n) === 'CollectionField' &&
@@ -217,9 +238,12 @@ export function inspect(schema: Obj) {
         ),
         columns: columns(table).map((c) => ({
           field: columnName(c),
+          ...(columnField(c)['x-component-props']?.fieldNames?.label
+            ? { labelField: columnField(c)['x-component-props'].fieldNames.label }
+            : {}),
           ...(columnField(c)['x-component-props']?.enableLink
             ? {
-                details: bindings(columnField(c))
+                details: ownBindings(columnField(c))
                   .slice(1)
                   .filter((n) => !detailChildren.has(n))
                   .map((n) => bindingPath(c, n)),
@@ -240,7 +264,7 @@ export function inspect(schema: Obj) {
             uid: uid(n),
             type: actionType(n)!,
             title: n.title,
-            form: bindings(n).map((x) => ({ field: fieldName(x), required: x.required })),
+            form: ownBindings(n).map((x) => ({ field: fieldName(x), required: x.required })),
             fields: (
               props?.configColumns ||
               settings?.importSettings?.importColumns ||
@@ -301,7 +325,22 @@ function subTablePaths(root: Obj) {
   visit(root, '');
   return paths;
 }
+// 同一次页面编译或核对内共享只读字段定义，不缓存业务数据、路由或页面配置。
+export function pageReader(api: Api) {
+  const models = new Map<string, Promise<Obj>>();
+  let enabled: Promise<string[]> | undefined;
+  const view: Api = Object.create(api);
+  // 委托给原实例，避免在不具备 Api 私有方法的视图上执行请求。
+  view.schema = (id: string) => api.schema(id);
+  view.collection = (name: string) => {
+    if (!models.has(name)) models.set(name, api.collection(name));
+    return models.get(name)!;
+  };
+  view.plugins = (all = false) => (all ? api.plugins(true) : (enabled ??= api.plugins()));
+  return view;
+}
 export async function verify(api: Api, schema: Obj) {
+  api = pageReader(api);
   const errors: string[] = [];
   const bs = tables(schema);
   for (const f of walk(schema).filter((n) => deco(n) === 'FilterFormBlockProvider')) {
@@ -319,7 +358,7 @@ export async function verify(api: Api, schema: Obj) {
     const resolve = resolver(api, model);
     const nested = subTablePaths(b);
     for (const zone of [b, ...filters]) {
-      for (const n of bindings(zone)) {
+      for (const n of ownBindings(zone)) {
         const path = nested.get(n) ?? bindingPath(zone, n);
         try {
           const { binding, field: f } = await resolve(path, nested.has(n));
@@ -336,7 +375,17 @@ export async function verify(api: Api, schema: Obj) {
       }
     }
     const lists: { names: string[]; allowDetail?: boolean }[] = [
-      { names: columns(child(b, 'HighPerformanceTable')).map(columnName) },
+      // 同一明细关联可分列展示不同的末级字段。保留路径和显示字段的组合去重。
+      {
+        names: columns(child(b, 'HighPerformanceTable')).map((c) => {
+          const path = columnName(c);
+          const label = columnField(c)['x-component-props']?.fieldNames?.label;
+          return label && model.fields.some((f: Obj) => f.name === path && f.type === 'hasMany')
+            ? path + '.' + label
+            : path;
+        }),
+        allowDetail: true,
+      },
       ...filters.map((f) => ({ names: bindings(f).map((n) => bindingPath(f, n)) })),
     ];
     const observed = new Set<string>();
@@ -367,13 +416,13 @@ export async function verify(api: Api, schema: Obj) {
         settings?.exportSettings;
       if (cols) {
         const keys = cols.map((v: Obj) => v.dataIndex?.join('.'));
-        lists.push({ names: keys, allowDetail: kind === 'filter' });
+        lists.push({ names: keys, allowDetail: kind === 'filter' || kind === 'export' });
       }
       if (['create', 'update'].includes(a['x-action'])) {
         const form = formGrid(a);
         if (modelName(parent(schema, parent(schema, form))) !== name)
           errors.push('抽屉表单绑定错误 ' + uid(a));
-        const fields = bindings(form).map((n) => nested.get(n) ?? fieldName(n));
+        const fields = ownBindings(form).map((n) => nested.get(n) ?? bindingPath(form, n));
         lists.push({ names: fields, allowDetail: true });
         if (!walk(a).some((x) => x['x-action'] === 'submit')) errors.push('缺少提交按钮 ' + uid(a));
       }

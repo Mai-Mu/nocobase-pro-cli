@@ -29,6 +29,7 @@ import {
   actionType,
   actions,
   tableDefaults,
+  tableScope,
   resolver,
   UnsupportedPath,
   tableFilterDepth,
@@ -254,6 +255,56 @@ function forms(d: Draft, cmd: string, o: Opt, b: Obj, m: Obj, t: Obj) {
     d.remove(row);
   }
 }
+// 只针对当前表格的本表字段，不进入关联详情、子表、表单或嵌套列表。
+function directDetails(table: Obj, m: Obj, name: string) {
+  const results: Obj[] = [];
+  for (const provider of tableScope(table).filter((n) => deco(n) === 'DetailsBlockProvider')) {
+    const p = provider['x-decorator-props'];
+    if (
+      modelName(provider) !== m.name ||
+      p.dataSource !== 'main' ||
+      p.action !== 'get' ||
+      !p.readPretty ||
+      p.association ||
+      p.resource ||
+      p.params
+    )
+      continue;
+    const view = child(provider, 'Details');
+    for (const item of bindings(view)) {
+      if (
+        item['x-collection-field'] !== m.name + '.' + name ||
+        deco(item) !== 'FormItem' ||
+        !item['x-read-pretty']
+      )
+        continue;
+      let cur = parent(view, item);
+      if (keyOf(cur, item) !== name) continue;
+      while (cur !== view && ['Grid.Col', 'Grid.Row', 'Grid'].includes(component(cur)))
+        cur = parent(view, cur);
+      if (cur === view) results.push(item);
+    }
+  }
+  return results;
+}
+export function ungroupInteger(table: Obj, m: Obj, name: string, apply: (n: Obj, props: Obj) => void) {
+  const control = columnField(
+    one(
+      columns(table).filter((c) => columnName(c) === name),
+      '目标整数列',
+    ),
+  );
+  const f = field(m, name);
+  ensure(
+    f.interface === 'integer' &&
+      f.type === 'integer' &&
+      !f.target &&
+      control['x-collection-field'] === m.name + '.' + name &&
+      control['x-read-pretty'] === true,
+    '去除千位分隔符需要本表只读整数列',
+  );
+  for (const item of [control, ...directDetails(table, m, name)]) apply(item, { separator: '0.00' });
+}
 function tableColumns(d: Draft, cmd: string, o: Opt, b: Obj, m: Obj, t: Obj) {
   const table = child(b, 'HighPerformanceTable'),
     list = columns(table);
@@ -282,7 +333,11 @@ function tableColumns(d: Draft, cmd: string, o: Opt, b: Obj, m: Obj, t: Obj) {
   }
   const node = one(matching, '目标列');
   const props: Obj = {};
-  ensure(o.width || o.fixed || o.before || o.after || o['show-time'], '请指定列宽、固定方式、排序或显示时间');
+  ensure(
+    o.width || o.fixed || o.before || o.after || o['show-time'] || o['no-grouping'],
+    '请指定列宽、固定方式、排序或显示格式',
+  );
+  if (o['no-grouping']) ungroupInteger(table, m, o.field, (n, props) => patchProps(d, n, props));
   if (o['show-time']) {
     const f = field(m, o.field);
     const binding = m.name + '.' + f.name;
@@ -296,30 +351,7 @@ function tableColumns(d: Draft, cmd: string, o: Opt, b: Obj, m: Obj, t: Obj) {
     patchProps(d, control, {
       dataPickerFormat: { ...control['x-component-props']?.dataPickerFormat, picker: 'date', ...format },
     });
-    // 只同步本表当前记录的直接详情字段，不进入关联详情、子表或表单。
-    for (const provider of walk(table).filter((n) => deco(n) === 'DetailsBlockProvider')) {
-      const p = provider['x-decorator-props'];
-      if (
-        modelName(provider) !== m.name ||
-        p.dataSource !== 'main' ||
-        p.action !== 'get' ||
-        !p.readPretty ||
-        p.association ||
-        p.resource ||
-        p.params
-      )
-        continue;
-      const view = child(provider, 'Details');
-      for (const item of bindings(view)) {
-        if (item['x-collection-field'] !== binding || deco(item) !== 'FormItem' || !item['x-read-pretty'])
-          continue;
-        let cur = parent(view, item);
-        if (keyOf(cur, item) !== f.name) continue;
-        while (cur !== view && ['Grid.Col', 'Grid.Row', 'Grid'].includes(component(cur)))
-          cur = parent(view, cur);
-        if (cur === view) patchProps(d, item, format);
-      }
-    }
+    for (const item of directDetails(table, m, f.name)) patchProps(d, item, format);
   }
   if (o.width) props.width = width(o.width);
   if (o.fixed) {
@@ -428,6 +460,8 @@ export function emptyBlock(key: string, name: string, withExport = false) {
   const table = child(block, 'HighPerformanceTable'),
     actions = child(block, 'ActionBar');
   const actionColumn = table.properties.rowActions;
+  const createAction = actions.properties.create;
+  const editAction = child(actionColumn, 'Space').properties.edit;
   child(actionColumn, 'Space').properties = {};
   table.properties = {};
   actions.properties = Object.fromEntries(
@@ -439,7 +473,16 @@ export function emptyBlock(key: string, name: string, withExport = false) {
   actions.properties.filter['x-component-props'].configColumns = [];
   if (withExport) actions.properties.exportFile['x-action-settings'].exportSettings = [];
   block['x-component-props'].configColumns = [];
-  return { tab, block, search: kids(kids(tab.properties.filters)[0])[0], table, actions, actionColumn };
+  return {
+    tab,
+    block,
+    search: kids(kids(tab.properties.filters)[0])[0],
+    table,
+    actions,
+    actionColumn,
+    createAction,
+    editAction,
+  };
 }
 // 删除前验证完整选择和外部筛选绑定。只清理本次删除后变空的列或行。
 function removeBlocks(api: Api, d: Draft, o: Opt) {

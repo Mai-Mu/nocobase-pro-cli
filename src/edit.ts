@@ -16,6 +16,7 @@ import {
   loadPage,
   revision,
   guardModel,
+  inspect,
 } from './tree.js';
 
 type Change = {
@@ -42,6 +43,7 @@ export async function free(api: Api, ids: string[]) {
 }
 export class Draft {
   readonly missing: Missing[] = [];
+  readonly initializations: Obj[] = [];
   readonly removedBlocks: {
     uid: string;
     type: string;
@@ -222,8 +224,7 @@ export function creationLog(api: Api, page: string, details: Obj) {
   save('route-pending');
   return { operation, save };
 }
-export function restore(api: Api, d: Draft, o: Opt) {
-  const id = uid(d.root);
+export function pageBackup(api: Api, id: string, o: Opt) {
   const backup = ident(o.backup, '恢复记录');
   const record = readJson(join(history(api, id), backup + '.json'));
   ensure(
@@ -233,6 +234,10 @@ export function restore(api: Api, d: Draft, o: Opt) {
       record.reversible,
     '不是本环境下可恢复的记录',
   );
+  return record;
+}
+export function restore(api: Api, d: Draft, o: Opt) {
+  const record = pageBackup(api, uid(d.root), o);
   const current = revision(d.root);
   for (const model of record.models) {
     guardModel(api.target, model);
@@ -273,12 +278,14 @@ export async function commit(api: Api, page: Obj, d: Draft, cmd: string, o: Opt)
   const info = {
     page: page.id,
     missing: d.missing,
+    ...(d.initializations.length ? { initializations: d.initializations } : {}),
     ...(d.removedBlocks.length ? { removedBlocks: d.removedBlocks } : {}),
     link: api.target.url + '/admin/' + page.id,
     before,
     after,
     changed,
     reversible: d.reversible,
+    ...(['page fill', 'table popups'].includes(cmd) && o['dry-run'] ? { structure: inspect(d.root) } : {}),
     changes: d.changes.map(({ kind, id, key, data, dest, before }) => ({
       kind,
       id,

@@ -1,0 +1,19 @@
+{
+  "collection": "t_ai_test_order",
+  "marker": "assocItems.title",
+  "values": {
+    "date": "2026-06-22"
+  },
+  "detail": {
+    "relation": "assocItems",
+    "values": {
+      "title": "TEST-ORDER-ITEM"
+    },
+    "references": {
+      "assocMaterial": {
+        "field": "code",
+        "value": "TEST-DEMO-MATERIAL"
+      }
+    }
+  }
+}

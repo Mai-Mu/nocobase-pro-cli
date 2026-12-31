@@ -1,0 +1,185 @@
+{
+  "name": "t_ai_test_order",
+  "title": "采购单",
+  "template": "general",
+  "autoGenId": false,
+  "titleField": "code",
+  "timestamps": true,
+  "createdBy": true,
+  "updatedBy": true,
+  "filterTargetKey": "id",
+  "fields": [
+    {
+      "name": "id",
+      "type": "bigInt",
+      "interface": "integer",
+      "uiSchema": {
+        "title": "ID",
+        "x-component": "InputNumber",
+        "type": "number",
+        "x-read-pretty": true
+      },
+      "autoIncrement": true,
+      "primaryKey": true,
+      "allowNull": false
+    },
+    {
+      "name": "code",
+      "type": "sequence",
+      "interface": "sequence",
+      "uiSchema": {
+        "title": "单号",
+        "x-component": "Input",
+        "type": "string",
+        "x-component-props": {}
+      },
+      "patterns": [
+        {
+          "type": "string",
+          "options": {
+            "value": "PO-"
+          }
+        },
+        {
+          "type": "date",
+          "options": {
+            "format": "YYYY"
+          }
+        },
+        {
+          "type": "string",
+          "options": {
+            "value": "-"
+          }
+        },
+        {
+          "type": "integer",
+          "options": {
+            "base": 10,
+            "cycle": "0 0 1 1 *",
+            "start": 1,
+            "digits": 3
+          }
+        }
+      ]
+    },
+    {
+      "name": "date",
+      "type": "dateOnly",
+      "interface": "date",
+      "uiSchema": {
+        "title": "采购日期",
+        "x-component": "DatePicker",
+        "type": "string",
+        "x-component-props": {
+          "dateOnly": true,
+          "showTime": false
+        }
+      }
+    },
+    {
+      "name": "occurredAt",
+      "type": "date",
+      "interface": "datetime",
+      "timezone": true,
+      "uiSchema": {
+        "title": "登记时间",
+        "x-component": "DatePicker",
+        "type": "string",
+        "x-component-props": {
+          "utc": true,
+          "showTime": true
+        }
+      }
+    },
+    {
+      "name": "files",
+      "type": "belongsToMany",
+      "interface": "attachment",
+      "uiSchema": {
+        "title": "凭证",
+        "x-component": "Upload.Attachment",
+        "type": "array",
+        "x-component-props": {
+          "multiple": true
+        }
+      },
+      "target": "attachments",
+      "foreignKey": "recordId",
+      "sourceKey": "id",
+      "targetKey": "id",
+      "otherKey": "attachmentId",
+      "through": "t_ai_test_f_order"
+    },
+    {
+      "name": "createdAt",
+      "type": "date",
+      "interface": "createdAt",
+      "uiSchema": {
+        "title": "创建时间",
+        "x-component": "DatePicker",
+        "type": "datetime",
+        "x-read-pretty": true,
+        "x-component-props": {}
+      },
+      "field": "createdAt"
+    },
+    {
+      "name": "createdBy",
+      "type": "belongsTo",
+      "interface": "createdBy",
+      "uiSchema": {
+        "title": "创建人",
+        "x-component": "AssociationField",
+        "type": "object",
+        "x-read-pretty": true,
+        "x-component-props": {
+          "multiple": false,
+          "fieldNames": {
+            "label": "nickname",
+            "value": "id"
+          }
+        }
+      },
+      "target": "users",
+      "foreignKey": "createdById",
+      "targetKey": "id",
+      "constraints": false
+    },
+    {
+      "name": "updatedAt",
+      "type": "date",
+      "interface": "updatedAt",
+      "uiSchema": {
+        "title": "修改时间",
+        "x-component": "DatePicker",
+        "type": "datetime",
+        "x-read-pretty": true,
+        "x-component-props": {}
+      },
+      "field": "updatedAt"
+    },
+    {
+      "name": "updatedBy",
+      "type": "belongsTo",
+      "interface": "updatedBy",
+      "uiSchema": {
+        "title": "修改人",
+        "x-component": "AssociationField",
+        "type": "object",
+        "x-read-pretty": true,
+        "x-component-props": {
+          "multiple": false,
+          "fieldNames": {
+            "label": "nickname",
+            "value": "id"
+          }
+        }
+      },
+      "target": "users",
+      "foreignKey": "updatedById",
+      "targetKey": "id",
+      "constraints": false
+    }
+  ]
+}

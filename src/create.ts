@@ -1,4 +1,5 @@
-import { type Obj, type Opt, ident, ensure, readJson, stable, sha } from './config.js';
+import { type Obj, type Opt, ident, ensure, readJson, stable, sha, scope } from './config.js';
+import { allows, fieldInput, resolveFields, sameField } from './schema.js';
 import { Api } from './http.js';
 import { guardModel, guardParent, field, revision, walk, uid, brief, inspect, summaryField } from './tree.js';
 import { preparePage, blank, label, supported } from './factory.js';
@@ -10,55 +11,6 @@ export async function requirePlugins(api: Api, features: string[]) {
   const active = await api.plugins();
   for (const key of features) ensure(enabled(active, key), '实例未启用 ' + key);
   return active;
-}
-function allows(obj: Obj, names: string) {
-  ensure(
-    obj &&
-      typeof obj === 'object' &&
-      !Array.isArray(obj) &&
-      Object.keys(obj).every((k) => names.split(' ').includes(k)),
-    '包含不支持的配置键',
-  );
-}
-function fieldInput(f: Obj, system = false) {
-  allows(
-    f,
-    'name type interface uiSchema trim allowNull precision scale length defaultValue unique' +
-      (system ? ' primaryKey autoIncrement field' : ''),
-  );
-  ident(f.name);
-  label(f.uiSchema?.title);
-  allows(f.uiSchema, 'type title x-component required x-read-pretty x-component-props x-validator enum');
-  const types: Obj = {
-    input: 'string',
-    select: 'string',
-    integer: 'integer',
-    decimal: 'decimal',
-    textarea: 'text',
-  };
-  const special =
-    system &&
-    ((['createdAt', 'updatedAt'].includes(f.name) && f.interface === f.name && f.type === 'date') ||
-      (f.name === 'id' &&
-        f.primaryKey === true &&
-        f.autoIncrement === true &&
-        ['bigInt', 'integer'].includes(f.type)));
-  ensure(
-    special ||
-      (supported(f) &&
-        f.type === types[f.interface] &&
-        !f.field &&
-        !['createdAt', 'updatedAt', 'id'].includes(f.name)),
-    '不支持的字段定义 ' + f.name,
-  );
-  if (f.interface === 'select')
-    ensure(
-      Array.isArray(f.uiSchema.enum) &&
-        f.uiSchema.enum.length &&
-        new Set(f.uiSchema.enum.map((v: Obj) => v.value)).size === f.uiSchema.enum.length,
-      '单选需要有效的选项',
-    );
-  ensure(!JSON.stringify(f).includes('{{'), '不接受动态表达式');
 }
 function matches(actual: Obj, desired: Obj): boolean {
   return (
@@ -81,7 +33,8 @@ async function lookup(api: Api, name: string) {
 export async function metadata(api: Api, cmd: string, o: Opt) {
   ensure(['collection create', 'field add', 'field update'].includes(cmd), '不支持的表结构操作');
   ensure(cmd === 'field update' ? !o.file : !!o.file, '表结构命令和输入类型不匹配');
-  const input = o.file ? readJson(o.file) : undefined;
+  const raw = o.file ? readJson(o.file) : undefined;
+  let input = raw;
   const create = cmd === 'collection create';
   const name = ident(create ? input.name : o.collection, '数据表名');
   guardModel(api.target, name);
@@ -92,7 +45,17 @@ export async function metadata(api: Api, cmd: string, o: Opt) {
       '仅当用户明确要求时才能改表，--confirm-schema 必须精确匹配表名或表名.字段名',
     );
   if (create) {
-    allows(input, 'name title template autoGenId titleField timestamps fields');
+    allows(
+      input,
+      'name title template autoGenId titleField timestamps fields createdBy updatedBy filterTargetKey',
+    );
+    ensure(
+      (input.filterTargetKey === undefined || input.filterTargetKey === 'id') &&
+        ['createdBy', 'updatedBy', 'timestamps'].every(
+          (k) => input[k] === undefined || typeof input[k] === 'boolean',
+        ),
+      '仅支持 id 主键与布尔审计开关',
+    );
     label(input.title);
     ensure(
       input.template === 'general' &&
@@ -108,34 +71,35 @@ export async function metadata(api: Api, cmd: string, o: Opt) {
     fieldInput(input);
     ensure(input.allowNull !== false && !input.unique, '已有表仅支持新增可空、非唯一字段');
   } else label(o.title);
+  const current = await lookup(api, name);
+  if (raw) input = await resolveFields(api, name, raw, create, current);
   const check = (m: Obj | null) => {
     if (create) {
       if (!m) return false;
       const { fields, ...rest } = input;
-      ensure(
-        matches(m, rest) && fields.every((f: Obj) => matches(field(m, f.name), f)),
-        '同名表已存在且定义不同，已停止',
-      );
+      ensure(matches(m, rest), '同名表已存在且定义不同，已停止 ' + name);
+      for (const f of fields)
+        ensure(sameField(field(m, f.name), f, matches), '同名字段定义冲突 ' + name + '.' + f.name);
       return true;
     }
     ensure(m, '数据表不存在');
     if (input) {
       const existing = m.fields.find((f: Obj) => f.name === input.name);
       if (!existing) return false;
-      ensure(matches(existing, input), '同名字段定义冲突');
+      ensure(sameField(existing, input, matches), '同名字段定义冲突 ' + target);
       return true;
     }
     const f = field(m, o.field);
     ensure(supported(f), '不修改系统字段');
     return f.uiSchema?.title === o.title;
   };
-  const current = await lookup(api, name);
-  const hash = (m: any) => sha(stable(m));
+  const hash = (m: any) => sha(stable([scope(api.target), cmd, target, raw, input, o.title, m]));
   const before = hash(current);
   expect(before, o);
   const ready = check(current);
   const info = {
     collection: name,
+    ...(raw?.reverseOf && { reverseOf: raw.reverseOf }),
     before,
     changed: !ready,
     definition: create
@@ -145,7 +109,14 @@ export async function metadata(api: Api, cmd: string, o: Opt) {
         : { field: o.field, old: field(current, o.field).uiSchema.title, title: o.title },
   };
   if (ready || o['dry-run']) return { ...info, status: ready ? 'unchanged' : 'preview' };
+  if (raw?.reverseOf || (create && input.fields.some((f: Obj) => f.target || f.patterns)))
+    ensure(o.expect, '包含关联或自动编号的操作请先 --dry-run，再传 --expect <before>');
   ensure(before === hash(await lookup(api, name)), '表结构已变化，请重新预览');
+  if (raw?.reverseOf)
+    ensure(
+      stable(await resolveFields(api, name, raw, create, current)) === stable(input),
+      '反向关联在预览后发生变化',
+    );
   if (create) await api.request('collections:create', {}, input, o['confirm-schema']);
   else if (input) await api.request('collections/' + name + '/fields:create', {}, input, o['confirm-schema']);
   else
@@ -157,9 +128,17 @@ export async function metadata(api: Api, cmd: string, o: Opt) {
     );
   const saved = await api.collection(name);
   ensure(check(saved), '写入后结构不符，请先回读');
+  if (raw?.reverseOf) {
+    const child = field(await api.collection(raw.target), raw.reverseOf);
+    ensure(child.reverseKey === field(saved, raw.name).key, '反向关联未完全配对，请核对两端字段');
+  }
   return { ...info, status: 'verified', after: hash(saved) };
 }
-export async function pagePlan(api: Api, blueprint: Obj) {
+export async function pagePlan(api: Api, blueprint: Obj, page?: string) {
+  if (blueprint.view === 'workspace') {
+    const { workspacePage } = await import('./pages/workspace.js');
+    return workspacePage(api, blueprint, page);
+  }
   const m = await api.collection(blueprint.collection);
   const plugins = await requirePlugins(api, ['high-performance-table', 'block-table']);
   if (blueprint.view === 'readonly') {

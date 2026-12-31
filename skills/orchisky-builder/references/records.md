@@ -8,6 +8,11 @@
 
 ## 核对列表和详情
 
+- 授权沙箱用 `page verify --env lab-test --root 101 --page PAGE_UID --samples` 复用同一次页面读取。先看 `valid`，再核对 `samples.blocks`。空列表要按第 8 条补录并实际打开弹窗。动态范围从来源记录进入，不能为了让所有入口都有行而多造业务单。
+- 自动编号单头可用 [关联样例](../../../examples/records/linked.json) 中的 `detail` 创建一行明细，以明细中的测试标记回读。用 `references` 精确引用符合表单范围的测试资料，多组织时用 `group` 校验归属。找到已有记录就复用。没有合格的资料时，明确列出缺少什么，保留原选择条件。
+- 当前行弹窗先核对来源测试资料。确认整张业务表为空且范围为单一当前行关联时，按[手册](../../../docs/操作手册.md#空列表的详情验收)用 `current` 和 `references` 逐项预览。上一级来源用 `ancestor`。只有明确授权的只读历史测试才使用 `history`，不得制造真实审批或生效信息。多对多仅引用一个已有测试资料。
+- 年度等整数列可配置 `noGrouping: true`，既有列使用 `table columns update --no-grouping`。需要分别查看列表和只读详情。旧版高性能表格的轻量渲染可能不读取列级分组设置。
+
 - 新建只读列表时，本表时间列按需设 `showTime: true`。已有页面用 `table columns update --field createdAt --show-time` 微调。核对列表字段的 `dataPickerFormat` 和当前记录详情字段的 `showTime`、`timeFormat`，保留其他列与布局。
 - 先用 `page verify --file` 核对固定条件、排序和详情入口。按[默认规则第 8 条](../SKILL.md#按蓝图画页面的默认规则)检查空列表。如需补样例，参考[操作手册](../../../docs/操作手册.md#空列表的详情验收)和[单头与明细样例](../../../examples/records/sample.json)，确认固定条件、必填项和可能触发的业务联动。
 - 有数据时点开当前行的详情，核对单号或批号、操作时间和数量。无法安全补样例时说明原因，区分配置回读和实际弹窗验证。批量任务逐页记录链接、样例标记与未实现项，实例信息只保存在项目外。
